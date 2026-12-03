@@ -1,8 +1,8 @@
 // Tests of the webview model: card geometry, overlaps, placement, visibility, edge geometry and the edge under the pointer.
 
 import { describe, expect, it } from 'vitest';
-import { ClassNode, Edge, Graph, MemberFlags } from '../../src/shared/graphModel';
-import { createDefaultState } from '../../src/shared/savedState';
+import { ClassNode, Edge, Graph, MemberFlags, RelationKind } from '../../src/shared/graphModel';
+import { IsolationState, NeighborDirection, createDefaultState } from '../../src/shared/savedState';
 import { CARD_STYLE, computeCardLayout } from '../../src/webview/model/cardGeometry';
 import { clipSegmentToRect, dashSegments, edgeSegment } from '../../src/webview/model/edgeGeometry';
 import { nearestRouteWithin } from '../../src/webview/model/edgeHitTest';
@@ -10,7 +10,15 @@ import { RoutedEdge, routeEdges } from '../../src/webview/model/edgeRouting';
 import { pushOverlappingCards } from '../../src/webview/model/overlap';
 import { placeNewItems } from '../../src/webview/model/placement';
 import { findSearchResults } from '../../src/webview/model/search';
-import { canExtendIsolation, computeVisibleNodeIds, findIsolatedNodeIds, findNeighborhood } from '../../src/webview/model/visibility';
+import {
+  NeighborRules,
+  canExtendIsolation,
+  computeVisibleNodeIds,
+  extendedIsolation,
+  findIsolatedNodeIds,
+  findNeighborhood,
+  isolationWithClasses,
+} from '../../src/webview/model/visibility';
 import { TEXT_MIN_SCALE, cardContentFor, levelOfDetailForScale, unsimplifiedCardContentFor } from '../../src/webview/render/levelOfDetail';
 
 const METRICS = { charWidth: 7 };
@@ -175,50 +183,70 @@ describe('visibility and isolation', () => {
     calls: [], functionUses: [],
   };
   const filters = createDefaultState().filters;
+  /** The relations that are followed, in both directions unless said otherwise. */
+  const rules = (kinds: RelationKind[], direction: NeighborDirection = 'both'): NeighborRules => ({ activeRelations: new Set(kinds), direction });
+  const isolationOf = (nodeId: string, depth: number): IsolationState => ({ nodeId, depth, addedClasses: [], removedIds: [] });
+  const sorted = (ids: Set<string>) => Array.from(ids).sort();
 
   it('hides forward-declared classes by default', () => {
-    const visible = computeVisibleNodeIds(graph, filters, null, new Set(['inherit']));
-    expect(Array.from(visible).sort()).toEqual(['app::A', 'app::B', 'lib::C', 'lib::D']);
+    const visible = computeVisibleNodeIds(graph, filters, null, rules(['inherit']));
+    expect(sorted(visible)).toEqual(['app::A', 'app::B', 'lib::C', 'lib::D']);
   });
 
   it('filters by entity kind, templates, namespace and folder', () => {
     const hideStructsAndTemplates = { ...filters, hiddenEntityKinds: ['struct', 'template'] };
-    expect(Array.from(computeVisibleNodeIds(graph, hideStructsAndTemplates, null, new Set())).sort()).toEqual(['app::A', 'lib::C']);
-    expect(Array.from(computeVisibleNodeIds(graph, { ...filters, hiddenNamespaces: ['app'] }, null, new Set())).sort()).toEqual([
-      'lib::C',
-      'lib::D',
-    ]);
-    expect(Array.from(computeVisibleNodeIds(graph, { ...filters, hiddenFolders: ['lib'] }, null, new Set())).sort()).toEqual([
-      'app::A',
-      'app::B',
-    ]);
+    expect(sorted(computeVisibleNodeIds(graph, hideStructsAndTemplates, null, rules([])))).toEqual(['app::A', 'lib::C']);
+    expect(sorted(computeVisibleNodeIds(graph, { ...filters, hiddenNamespaces: ['app'] }, null, rules([])))).toEqual(['lib::C', 'lib::D']);
+    expect(sorted(computeVisibleNodeIds(graph, { ...filters, hiddenFolders: ['lib'] }, null, rules([])))).toEqual(['app::A', 'app::B']);
   });
 
   it('isolates a neighborhood through the active relations only', () => {
-    const active = new Set(['inherit', 'compose'] as const);
-    expect(Array.from(findNeighborhood(['app::A'], 1, graph.edges, new Set(active))).sort()).toEqual(['app::A', 'app::B']);
-    expect(Array.from(findNeighborhood(['app::A'], 2, graph.edges, new Set(active))).sort()).toEqual(['app::A', 'app::B', 'lib::C']);
-    const isolated = computeVisibleNodeIds(graph, filters, { nodeId: 'lib::D', depth: 5, addedClasses: [], removedIds: [] }, new Set(active));
+    const active = rules(['inherit', 'compose']);
+    expect(sorted(findNeighborhood(['app::A'], 1, graph.edges, active))).toEqual(['app::A', 'app::B']);
+    expect(sorted(findNeighborhood(['app::A'], 2, graph.edges, active))).toEqual(['app::A', 'app::B', 'lib::C']);
+    const isolated = computeVisibleNodeIds(graph, filters, isolationOf('lib::D', 5), active);
     expect(Array.from(isolated)).toEqual(['lib::D']);
   });
 
   it('finds the neighborhood of several classes at once', () => {
-    const active = new Set(['inherit', 'compose', 'depend'] as const);
-    const neighborhood = findNeighborhood(['app::A', 'lib::D'], 1, graph.edges, new Set(active));
-    expect(Array.from(neighborhood).sort()).toEqual(['app::A', 'app::B', 'lib::C', 'lib::D']);
+    const neighborhood = findNeighborhood(['app::A', 'lib::D'], 1, graph.edges, rules(['inherit', 'compose', 'depend']));
+    expect(sorted(neighborhood)).toEqual(['app::A', 'app::B', 'lib::C', 'lib::D']);
+  });
+
+  it('follows the relations in one direction only when asked', () => {
+    const kinds: RelationKind[] = ['inherit', 'compose', 'depend'];
+    // `lib::C` holds an `app::B`, which derives from `app::A`; `lib::D` names `lib::C` in a method.
+    expect(sorted(findNeighborhood(['lib::C'], 5, graph.edges, rules(kinds, 'uses')))).toEqual(['app::A', 'app::B', 'lib::C']);
+    expect(sorted(findNeighborhood(['lib::C'], 5, graph.edges, rules(kinds, 'usedBy')))).toEqual(['lib::C', 'lib::D']);
+    expect(sorted(findNeighborhood(['lib::C'], 1, graph.edges, rules(kinds, 'both')))).toEqual(['app::B', 'lib::C', 'lib::D']);
   });
 
   it('adds classes to an isolation and removes classes from it', () => {
-    const active = new Set(['inherit', 'compose', 'depend'] as const);
-    const isolatedIds = (depth: number, removedIds: string[] = []) => {
-      const isolation = { nodeId: 'app::A', depth, addedClasses: [{ nodeId: 'lib::D', depthWhenAdded: 1 }], removedIds };
-      return Array.from(findIsolatedNodeIds(isolation, graph.edges, new Set(active))).sort();
-    };
-    // The added class comes alone, then gets a level of neighbors each time the isolation is extended.
-    expect(isolatedIds(1)).toEqual(['app::A', 'app::B', 'lib::D']);
-    expect(isolatedIds(2)).toEqual(['app::A', 'app::B', 'lib::C', 'lib::D']);
+    const all = rules(['inherit', 'compose', 'depend']);
+    // An added class comes alone.
+    const withAdded = isolationWithClasses(isolationOf('app::A', 1), ['lib::D'], 0);
+    expect(withAdded.addedClasses).toEqual([{ nodeId: 'lib::D', depth: 0 }]);
+    expect(sorted(findIsolatedNodeIds(withAdded, graph.edges, all))).toEqual(['app::A', 'app::B', 'lib::D']);
+    // Extending the isolation gives a level of neighbors to it too.
+    const extended = extendedIsolation(withAdded);
+    expect(extended.depth).toBe(2);
+    expect(extended.addedClasses).toEqual([{ nodeId: 'lib::D', depth: 1 }]);
     // A removed class stays out, but what is reached through it is still shown.
-    expect(isolatedIds(2, ['app::B'])).toEqual(['app::A', 'lib::C', 'lib::D']);
+    const withRemoved = { ...extended, removedIds: ['app::B'] };
+    expect(sorted(findIsolatedNodeIds(withRemoved, graph.edges, all))).toEqual(['app::A', 'lib::C', 'lib::D']);
+  });
+
+  it('shows the neighbors of one class of an isolation without extending the others', () => {
+    const all = rules(['inherit', 'compose', 'depend']);
+    const isolation = isolationOf('app::A', 1);
+    const withNeighbors = isolationWithClasses(isolation, ['app::B'], 1);
+    expect(sorted(findIsolatedNodeIds(withNeighbors, graph.edges, all))).toEqual(['app::A', 'app::B', 'lib::C']);
+    // The isolated class already shows its direct neighbors: nothing changes for it.
+    expect(isolationWithClasses(isolation, ['app::A'], 1).addedClasses).toEqual([]);
+    // Asking twice does not add the class twice.
+    expect(isolationWithClasses(withNeighbors, ['app::B'], 1).addedClasses).toEqual([{ nodeId: 'app::B', depth: 1 }]);
+    // The given isolation is left as it was.
+    expect(isolation.addedClasses).toEqual([]);
   });
 
   it('searches classes, files and members, among the given classes only', () => {
@@ -233,10 +261,10 @@ describe('visibility and isolation', () => {
   });
 
   it('tells when one more level of neighbors would reach new classes', () => {
-    const active = new Set(['inherit', 'compose'] as const);
-    expect(canExtendIsolation({ nodeId: 'app::A', depth: 1, addedClasses: [], removedIds: [] }, graph.edges, new Set(active))).toBe(true);
-    expect(canExtendIsolation({ nodeId: 'app::A', depth: 2, addedClasses: [], removedIds: [] }, graph.edges, new Set(active))).toBe(false);
-    expect(canExtendIsolation({ nodeId: 'lib::D', depth: 1, addedClasses: [], removedIds: [] }, graph.edges, new Set(active))).toBe(false);
+    const active = rules(['inherit', 'compose']);
+    expect(canExtendIsolation(isolationOf('app::A', 1), graph.edges, active)).toBe(true);
+    expect(canExtendIsolation(isolationOf('app::A', 2), graph.edges, active)).toBe(false);
+    expect(canExtendIsolation(isolationOf('lib::D', 1), graph.edges, active)).toBe(false);
   });
 });
 

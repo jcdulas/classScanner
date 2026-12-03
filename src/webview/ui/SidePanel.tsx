@@ -3,6 +3,7 @@
 
 import { useMemo } from 'preact/hooks';
 import { ALL_RELATION_KINDS, CodeSide, RelationKind } from '../../shared/graphModel';
+import { NeighborDirection } from '../../shared/savedState';
 import { DiagramController } from '../controller';
 import { folderOf } from '../model/groups';
 import { readTheme, toCssColor } from '../render/theme';
@@ -15,6 +16,13 @@ import { useStore } from './useStore';
 const CODE_SIDE_OPTIONS: SegmentOption[] = [
   { value: 'definition', label: 'Source', title: 'The definition: the code of a method, usually in a .cpp file' },
   { value: 'declaration', label: 'Header', title: 'The declaration, in the body of the class, usually in a header' },
+];
+
+/** Which neighbors an isolation and Ctrl + click follow (spec §4.6). */
+const NEIGHBOR_DIRECTION_OPTIONS: SegmentOption[] = [
+  { value: 'both', label: 'Both', title: 'The classes it uses and the classes that use it' },
+  { value: 'uses', label: 'Uses', title: 'Only the classes it uses: its base classes, the types of its attributes...' },
+  { value: 'usedBy', label: 'Used by', title: 'Only the classes that use it: its derived classes, the classes that hold it...' },
 ];
 
 interface SidePanelProps {
@@ -96,8 +104,16 @@ export function SidePanel({ controller }: SidePanelProps) {
           <span>Neighbor levels</span>
           <Stepper label="Neighbor levels" value={store.isolationDepth} minimum={1} maximum={5} onChange={(depth) => void store.setIsolationDepth(depth)} />
         </div>
+        <div class="inline-setting">
+          <span>Follows</span>
+          <Segmented
+            options={NEIGHBOR_DIRECTION_OPTIONS}
+            value={store.neighborDirection}
+            onChange={(direction) => void store.setNeighborDirection(direction as NeighborDirection)}
+          />
+        </div>
         {store.isolation === null ? (
-          <div class="hint">Right-click a class and choose "Isolate" to show only its neighborhood.</div>
+          <div class="hint">Right-click a class and choose "Isolate" to show only its neighborhood. Ctrl + click follows the same neighbors.</div>
         ) : (
           <>
             <div class="hint">Right-click the diagram and choose "Extend isolation" to show one more level, as long as there is one.</div>

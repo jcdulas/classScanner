@@ -149,12 +149,15 @@
       // types a name in the search box and chooses its first result, which adds it to the isolation
       // (with `results`, the list of results stays open instead); `remove` takes the card at `x`, `y`
       // out of the isolation; `menu` opens the menu at the end; `exit` leaves the isolation at the end,
-      // which gives the whole diagram back.
+      // which gives the whole diagram back. `direction=Uses` (or `Used by`) chooses in the side panel,
+      // before isolating, which neighbors are followed; `at=0.59:0.54` makes the steps after the
+      // extension right-click another card; `neighbors` shows the neighbors of that card alone;
+      // `undo` presses Ctrl+Z after the other steps.
       isolation: async () => {
         const steps = (parameters.get('text') || '').split(',');
         const host = document.querySelector('.diagram-host');
-        const x = host.clientWidth * Number(parameters.get('x'));
-        const y = host.clientHeight * Number(parameters.get('y'));
+        let x = host.clientWidth * Number(parameters.get('x'));
+        let y = host.clientHeight * Number(parameters.get('y'));
         const chooseInMenu = async (labelStart) => {
           mouse('contextmenu', x, y, { button: 2 });
           await wait(200);
@@ -162,6 +165,12 @@
           item.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
           await wait(400);
         };
+        const directionStep = steps.find((step) => step.startsWith('direction='));
+        if (directionStep !== undefined) {
+          const label = directionStep.slice('direction='.length);
+          Array.from(document.querySelectorAll('.side-panel .segment')).find((element) => element.textContent === label).click();
+          await wait(200);
+        }
         await chooseInMenu('Isolate');
         if (steps.includes('recompute')) {
           document.querySelector('.glass-button[title^="Recompute the layout"]').click();
@@ -183,8 +192,23 @@
             await wait(1200);
           }
         }
+        // `at=0.59:0.54`: the steps below right-click this point instead of the isolated card.
+        const pointStep = steps.find((step) => step.startsWith('at='));
+        if (pointStep !== undefined) {
+          const fractions = pointStep.slice('at='.length).split(':').map(Number);
+          x = host.clientWidth * fractions[0];
+          y = host.clientHeight * fractions[1];
+        }
+        if (steps.includes('neighbors')) {
+          await chooseInMenu('Show neighbors');
+          await wait(1100);
+        }
         if (steps.includes('remove')) {
           await chooseInMenu('Remove from isolation');
+          await wait(1100);
+        }
+        if (steps.includes('undo')) {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
           await wait(1100);
         }
         if (steps.includes('exit')) {

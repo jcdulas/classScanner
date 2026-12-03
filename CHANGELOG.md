@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.13
+
+- New **Follows** setting in the side panel: an isolation and Ctrl + click follow the relations in both directions, only toward the classes that a class uses, or only toward the classes that use it.
+- While a class is isolated, the right-click menu of a class offers **Show neighbors**, which shows the neighbors of the selected classes only. It and **Extend isolation** say how many classes they add.
+- Ctrl + Z and Ctrl + Y also undo and redo the steps of an isolation: isolating a class, extending the isolation, adding or removing classes, leaving it.
+- The isolation is saved with the diagram, with its arrangement and the classes added and removed by hand: a diagram closed while a class is isolated opens the same way.
+
 ## 0.1.12
 
 - Ctrl + click on a selected class, or on the background, extends the selection to the next level of neighbors: the classes related to the selected ones through the relations that are switched on. Each click goes one level further. Ctrl + click no longer removes a class from the selection: use Shift + click.

@@ -77,7 +77,7 @@ Select classes and take them elsewhere:
 | Double-click a group title | Collapse or expand the group |
 | Right-click | Display modes, isolate, extend the isolation by one level of neighbors, remove classes from it, open the header or the source file, go to the member under the pointer, exports, collapse the group |
 | Ctrl + F | Search a class, a file, a method or an attribute. A file shows the classes it declares or implements |
-| Ctrl + Z, Ctrl + Y | Undo and redo moves, display modes, collapsed groups and layout changes |
+| Ctrl + Z, Ctrl + Y | Undo and redo moves, display modes, collapsed groups, layout changes and the steps of an isolation |
 | Escape | Close the menu, clear the selection, then leave the isolation |
 
 The controls float above the diagram:
@@ -85,7 +85,7 @@ The controls float above the diagram:
 - **Top left**: show or hide the side panel, search, undo and redo.
 - **Top center**: the layout, the grouping, **Recompute layout**, and the display mode of every card (auto follows the zoom, compact shows names only, full shows all members).
 - **Top right**: analysis, rescan and export.
-- **Side panel**: a switch per relation kind, what changes when zoomed out, what a double-click opens (source file or header), the isolation depth, and filters by kind, namespace and folder.
+- **Side panel**: a switch per relation kind, what changes when zoomed out, what a double-click opens (source file or header), the isolation depth and the direction of the neighbors, and filters by kind, namespace and folder.
 - **Bottom**: the status, the scan depth and the scan report on the left, zoom controls and the minimap on the right.
 - **Selection bar**: appears while classes are selected, with the actions that apply to them. For a single class it has one button per file, such as `engine.h` and `engine.cpp`: choose which one to open.
 
@@ -102,7 +102,9 @@ Two switches of the side panel, under **Zoomed out**, set what happens when you 
 
 Isolating a class also hides the other cards without moving any. To bring the isolated classes together, press **Recompute layout** or change the layout: while a class is isolated, only the classes that are shown are placed, and extending the isolation lays them out again. Leaving the isolation gives the whole diagram back as it was.
 
-The search also finds the classes outside the isolation: choosing one adds it to the isolation, as does **Show Class in Diagram** from the editor. To take a class out, right-click it and choose **Remove from isolation**.
+The search also finds the classes outside the isolation: choosing one adds it to the isolation, as does **Show Class in Diagram** from the editor. To take a class out, right-click it and choose **Remove from isolation**. **Show neighbors**, in the same menu, shows the neighbors of that class only, and both it and **Extend isolation** say how many classes they add.
+
+In the side panel, **Follows** chooses which neighbors an isolation and Ctrl + click follow: both directions, only what a class uses (what it depends on), or only what uses it (what a change can reach). Every step of an isolation can be undone with Ctrl + Z, and a diagram closed while a class is isolated opens the same way.
 
 While a diagram is open, saving a C++ file covered by the scan updates the diagram and keeps its arrangement. The scan depth and exclusion patterns apply to saves in both the selected folder and its paired folder. The depth is requested the first time you scan a folder. Click **Depth** in the status bar to change it.
 

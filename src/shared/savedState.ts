@@ -48,6 +48,32 @@ export interface SchemaDetail {
 
 export const DEFAULT_SCHEMA_DETAIL: SchemaDetail = { members: 'all', includeLocations: true };
 
+/**
+ * Which neighbors of a class are followed when an isolation or a selection grows (spec §4.6):
+ * the classes it uses, the classes that use it, or both. A class uses another one when it is
+ * the origin of a relation to it: a derived class uses its base class, a class uses the type
+ * of its attributes.
+ */
+export type NeighborDirection = 'both' | 'uses' | 'usedBy';
+
+/** The isolation mode: only a class and its neighbors are shown (spec §4.6). */
+export interface IsolationState {
+  /** The isolated class. */
+  nodeId: string;
+  /** Number of levels of neighbors shown around it. It starts at the depth of the side panel and can grow. */
+  depth: number;
+  /** The classes that the user asked to see afterwards, with a search for example. */
+  addedClasses: AddedClass[];
+  /** The classes that the user took out of the isolation: they stay hidden when it is extended. */
+  removedIds: string[];
+}
+
+/** A class added to an isolation, with its own number of levels of neighbors: 0 when it comes alone. */
+export interface AddedClass {
+  nodeId: string;
+  depth: number;
+}
+
 export interface SavedDiagramState {
   version: 1;
   layout: LayoutKind;
@@ -75,6 +101,12 @@ export interface SavedDiagramState {
    * in the header (spec §4.6). Optional for older files; the definition by default.
    */
   doubleClickOpens?: CodeSide;
+  /** Which neighbors an isolation and Ctrl + click follow. Optional for older files; both directions by default. */
+  neighborDirection?: NeighborDirection;
+  /** The isolation in progress when the diagram was saved, if any. */
+  isolation?: IsolationState;
+  /** The arrangement of that isolation, when a layout was computed for it (spec §4.4), indexed like `positions`. */
+  isolationPositions?: Record<string, Point>;
 }
 
 /** The file written by the extension host also remembers how the folder was scanned. */

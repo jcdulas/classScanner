@@ -43,7 +43,12 @@ export function ContextMenu({ controller }: ContextMenuProps) {
       },
     );
     if (store.isolation !== null) {
-      // Like the display modes, it applies to the whole selection.
+      // Like the display modes, these two apply to the whole selection.
+      const hiddenNeighborCount = store.countHiddenNeighborsInIsolation(ids);
+      if (hiddenNeighborCount > 0) {
+        const label = `Show neighbors (${classes}, +${hiddenNeighborCount})`;
+        items.push({ label, icon: 'plus', action: () => void store.showNeighborsInIsolation(ids) });
+      }
       items.push({ label: `Remove from isolation (${classes})`, icon: 'minus', action: () => void store.removeFromIsolation(ids) });
     }
     items.push('separator');
@@ -82,8 +87,9 @@ export function ContextMenu({ controller }: ContextMenuProps) {
     items.push('separator');
     // Offered wherever the right-click lands, until the isolation shows every class it can reach.
     if (store.canExtendIsolation) {
-      const levels = store.isolation.depth + 1;
-      items.push({ label: `Extend isolation to ${levels} levels`, icon: 'plus', action: () => void store.extendIsolation() });
+      // The number of classes that the level adds tells beforehand whether it floods the view.
+      const label = `Extend isolation to ${store.isolation.depth + 1} levels (+${store.countClassesOfNextIsolationLevel()})`;
+      items.push({ label, icon: 'plus', action: () => void store.extendIsolation() });
     }
     items.push({ label: 'Exit isolation', icon: 'close', action: () => void store.clearIsolation() });
   }

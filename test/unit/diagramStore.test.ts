@@ -208,10 +208,10 @@ describe('store actions', () => {
     expect(Array.from(store.positions.keys()).sort()).toEqual(['a::Base', 'a::Left', 'a::Right']);
     expectNoOverlap(store);
 
-    // Undo goes back to the arrangement of the two classes; `a::Right`, still shown, is placed next to them.
+    // Undo goes back to the isolation of the two classes, with the arrangement it had.
     store.undo();
-    expect(store.positions.size).toBe(3);
-    expectNoOverlap(store);
+    expect(Array.from(store.visibleNodeIds).sort()).toEqual(['a::Base', 'a::Left']);
+    expect(Array.from(store.positions.keys()).sort()).toEqual(['a::Base', 'a::Left']);
 
     await store.clearIsolation();
     expect(store.positions).toEqual(diagramPositions);
@@ -243,7 +243,7 @@ describe('store actions', () => {
     await store.isolate('a::Left');
     await store.addToIsolation(['b::Other', 'a::Base']);
     // `a::Base` was already shown: only `b::Other` is added, alone.
-    expect(store.isolation!.addedClasses).toEqual([{ nodeId: 'b::Other', depthWhenAdded: 1 }]);
+    expect(store.isolation!.addedClasses).toEqual([{ nodeId: 'b::Other', depth: 0 }]);
     expect(Array.from(store.visibleNodeIds).sort()).toEqual(['a::Base', 'a::Left', 'b::Other']);
 
     store.select(['a::Base', 'a::Left'], 'replace');
@@ -267,6 +267,94 @@ describe('store actions', () => {
     await store.addToIsolation(['b::Other']);
     expect(Array.from(store.positions.keys()).sort()).toEqual(['a::Base', 'a::Left', 'b::Other']);
     expectNoOverlap(store);
+  });
+
+  it('undoes and redoes the steps of an isolation', async () => {
+    const store = await loadedStore();
+    const shown = () => Array.from(store.visibleNodeIds).sort();
+    await store.isolate('a::Left');
+    await store.extendIsolation();
+    await store.removeFromIsolation(['a::Right']);
+    expect(shown()).toEqual(['a::Base', 'a::Left']);
+    store.undo();
+    expect(shown()).toEqual(['a::Base', 'a::Left', 'a::Right']);
+    store.undo();
+    expect(store.isolation!.depth).toBe(1);
+    store.undo();
+    expect(store.isolation).toBeNull();
+    expect(store.visibleNodeIds.size).toBe(5);
+    store.redo();
+    expect(shown()).toEqual(['a::Base', 'a::Left']);
+    // Leaving the isolation is a step too.
+    await store.clearIsolation();
+    store.undo();
+    expect(shown()).toEqual(['a::Base', 'a::Left']);
+  });
+
+  it('shows the neighbors of one class of the isolation, and counts what a step would show', async () => {
+    const store = await loadedStore();
+    store.toggleRelation('compose');
+    await store.isolate('a::Base');
+    expect(Array.from(store.visibleNodeIds).sort()).toEqual(['a::Base', 'a::Left', 'a::Right']);
+    // Only `a::Left` holds another class: `b::Part`.
+    expect(store.countClassesOfNextIsolationLevel()).toBe(1);
+    expect(store.countHiddenNeighborsInIsolation(['a::Left'])).toBe(1);
+    expect(store.countHiddenNeighborsInIsolation(['a::Right'])).toBe(0);
+    await store.showNeighborsInIsolation(['a::Left']);
+    expect(store.visibleNodeIds.has('b::Part')).toBe(true);
+    // The isolation itself did not get a level.
+    expect(store.isolation!.depth).toBe(1);
+    expect(store.canExtendIsolation).toBe(false);
+  });
+
+  it('follows the chosen direction for the isolation and for the extension of the selection', async () => {
+    const store = await loadedStore();
+    await store.setNeighborDirection('uses');
+    await store.isolate('a::Left');
+    // `a::Left` derives from `a::Base`; nothing more is used further on.
+    expect(Array.from(store.visibleNodeIds).sort()).toEqual(['a::Base', 'a::Left']);
+    expect(store.canExtendIsolation).toBe(false);
+    await store.setNeighborDirection('usedBy');
+    expect(Array.from(store.visibleNodeIds)).toEqual(['a::Left']);
+    await store.clearIsolation();
+
+    store.select(['a::Base'], 'replace');
+    store.extendSelectionToNeighbors();
+    expect(Array.from(store.selection).sort()).toEqual(['a::Base', 'a::Left', 'a::Right']);
+    await store.setNeighborDirection('uses');
+    store.select(['a::Base'], 'replace');
+    store.extendSelectionToNeighbors();
+    expect(Array.from(store.selection)).toEqual(['a::Base']);
+  });
+
+  it('saves the isolation with its arrangement, and restores them', async () => {
+    const store = await loadedStore();
+    await store.setNeighborDirection('usedBy');
+    await store.isolate('a::Base');
+    await store.addToIsolation(['b::Other']);
+    await store.removeFromIsolation(['a::Right']);
+    await store.recomputeLayout();
+    const saved = JSON.parse(JSON.stringify(store.toSavedState()));
+
+    const restored = new DiagramStore(METRICS, layoutService);
+    await restored.loadGraph(makeGraph(), REPORT, saved, SETTINGS);
+    expect(restored.neighborDirection).toBe('usedBy');
+    expect(restored.isolation).toEqual(store.isolation);
+    expect(Array.from(restored.visibleNodeIds).sort()).toEqual(['a::Base', 'a::Left', 'b::Other']);
+    expect(restored.positions).toEqual(store.positions);
+    // The whole diagram kept its own positions under the arrangement of the isolation.
+    await restored.clearIsolation();
+    expect(restored.positions.size).toBe(5);
+    expectNoOverlap(restored);
+
+    // A class that disappeared takes its isolation with it.
+    const graph = makeGraph();
+    graph.nodes = graph.nodes.filter((node) => node.id !== 'a::Base');
+    graph.edges = graph.edges.filter((edge) => edge.to !== 'a::Base');
+    const withoutClass = new DiagramStore(METRICS, layoutService);
+    await withoutClass.loadGraph(graph, REPORT, saved, SETTINGS);
+    expect(withoutClass.isolation).toBeNull();
+    expect(withoutClass.visibleNodeIds.size).toBe(4);
   });
 
   it('extends the selection to the next level of neighbors, among the visible classes', async () => {
