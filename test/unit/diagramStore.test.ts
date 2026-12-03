@@ -357,6 +357,80 @@ describe('store actions', () => {
     expect(withoutClass.visibleNodeIds.size).toBe(4);
   });
 
+  it('keeps the isolation, its arrangement and the view when a scan finds the same classes', async () => {
+    const store = await loadedStore();
+    await store.isolate('a::Left');
+    await store.recomputeLayout();
+    store.moveNodes(['a::Base'], 300, 0);
+    const arrangement = new Map(store.positions);
+    const camera = { centerX: 10, centerY: 20, scale: 1 };
+    store.setCamera(camera);
+
+    await store.loadGraph(makeGraph(), REPORT, undefined, SETTINGS);
+    expect(store.isolation!.nodeId).toBe('a::Left');
+    expect(store.positions).toEqual(arrangement);
+    expect(store.camera).toEqual(camera);
+  });
+
+  it('lays out an isolation again when a scan changes the classes that it shows', async () => {
+    const store = await loadedStore();
+    await store.isolate('a::Left');
+    await store.recomputeLayout();
+    store.setCamera({ centerX: 10, centerY: 20, scale: 1 });
+
+    // A new class derives from the isolated one: it is a neighbor.
+    const withNewNeighbor = makeGraph();
+    withNewNeighbor.nodes.push(makeNode('a::Extra', 'a', 20));
+    withNewNeighbor.edges.push({ from: 'a::Extra', to: 'a::Left', kind: 'inherit', access: 'public', declarations: [{ file: 0, line: 1 }] });
+    await store.loadGraph(withNewNeighbor, REPORT, undefined, SETTINGS);
+    expect(Array.from(store.positions.keys()).sort()).toEqual(['a::Base', 'a::Extra', 'a::Left']);
+    expectNoOverlap(store);
+    // The classes moved: the view is placed again.
+    expect(store.camera).toBeUndefined();
+
+    // The isolated class no longer derives from its base class: the base class leaves no hole.
+    const withoutNeighbor = makeGraph();
+    withoutNeighbor.nodes.push(makeNode('a::Extra', 'a', 20));
+    withoutNeighbor.edges = withNewNeighbor.edges.filter((edge) => !(edge.from === 'a::Left' && edge.to === 'a::Base'));
+    await store.loadGraph(withoutNeighbor, REPORT, undefined, SETTINGS);
+    expect(Array.from(store.positions.keys()).sort()).toEqual(['a::Extra', 'a::Left']);
+
+    // The whole diagram kept its positions, and the new class gets one when the isolation ends.
+    await store.clearIsolation();
+    expect(store.positions.size).toBe(6);
+  });
+
+  it('keeps a class hidden by a namespace filter in the arrangement of an isolation when the folder is scanned again', async () => {
+    const store = await loadedStore();
+    store.toggleRelation('compose');
+    await store.isolate('a::Left');
+    await store.recomputeLayout();
+    await store.setFilters({ hiddenNamespaces: ['b'] });
+    const arrangement = new Map(store.positions);
+    expect(arrangement.has('b::Part')).toBe(true);
+
+    await store.loadGraph(makeGraph(), REPORT, undefined, SETTINGS);
+    expect(store.positions).toEqual(arrangement);
+  });
+
+  it('shows the whole diagram when a scan no longer finds the isolated class', async () => {
+    const store = await loadedStore();
+    await store.isolate('a::Left');
+    await store.setLayout('hierarchy');
+    store.setCamera({ centerX: 10, centerY: 20, scale: 1 });
+
+    const graph = makeGraph();
+    graph.nodes = graph.nodes.filter((node) => node.id !== 'a::Left');
+    graph.edges = graph.edges.filter((edge) => edge.from !== 'a::Left');
+    await store.loadGraph(graph, REPORT, undefined, SETTINGS);
+    expect(store.isolation).toBeNull();
+    // The whole diagram had no positions in this layout: they are computed now.
+    expect(store.positions.size).toBe(4);
+    expectNoOverlap(store);
+    // The view looked at the arrangement of the isolation.
+    expect(store.camera).toBeUndefined();
+  });
+
   it('extends the selection to the next level of neighbors, among the visible classes', async () => {
     const store = await loadedStore();
     store.select(['a::Left'], 'replace');

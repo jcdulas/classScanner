@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.14
+
+- Scanning again while a class is isolated, with an arrangement of its own: when the scan changes the classes that the isolation shows, they are laid out again and the view follows them. A new neighbor was put in a column beside the others, where it could cover another group, and a class that had left the neighborhood left a hole.
+- When a scan no longer finds the isolated class, the view moves to the whole diagram instead of staying where the isolation was.
+
 ## 0.1.13
 
 - New **Follows** setting in the side panel: an isolation and Ctrl + click follow the relations in both directions, only toward the classes that a class uses, or only toward the classes that use it.

@@ -295,6 +295,7 @@ Three layouts to choose from in the toolbar, computed in a web worker:
 - Isolating a class (§4.6) also hides the other cards in place. A layout computed while a class is isolated then places only the classes that are shown, next to each other, and fits the view to them. This holds for "Recompute layout", a change of layout, a change of grouping, the display mode of every card and a "Show" filter.
   - These positions are the arrangement of the isolation. They are kept apart from the positions of the whole diagram, which do not change. They are saved with the isolation (§6).
   - Once the isolation has an arrangement, it is computed again each time the shown classes change: the isolation is extended, its depth changes, another class is isolated, or a relation type that changes the neighborhood is toggled. New classes get a real place and hidden ones leave no hole. This discards the manual moves made in the isolation, and can be undone.
+  - A scan does the same when it changes the classes that the isolation shows: a new neighbor, or a class that left the neighborhood or the sources. The view is then fitted to the new arrangement. A scan that finds the same classes shown keeps the arrangement, its manual moves and the camera.
   - Leaving the isolation drops its arrangement: the cards go back, with an animation, to their place in the whole diagram. When the whole diagram has no up-to-date positions (the layout, the grouping, a "Show" filter or the display mode of every card changed during the isolation), it is laid out then.
 
 ### 4.5 Edge readability at scale
@@ -596,7 +597,7 @@ interface FunctionUse {
 - Content: scan parameters (folder, depth), active layout and grouping criterion, positions per layout (indexed by qualified name), pinned display modes, collapsed groups, active relations, filters, the two zoom switches, what a double-click opens, the direction of the neighbors, camera, and the isolation in progress: its class, its depth, the classes added and removed by hand, and its arrangement when it has one (§4.4).
 - After a rescan: known classes get their position back; new ones are placed near their group; entries of classes that disappeared are removed.
 - "Recompute layout" (§4.4) discards the manual positions of the current layout.
-- A diagram that was closed with a class isolated opens isolated, as it was. When the isolated class disappeared from the sources, the diagram opens whole; added and removed classes that disappeared are dropped. The steps of "undo" are not saved.
+- A diagram that was closed with a class isolated opens isolated, as it was, and a rescan keeps the isolation. When the isolated class disappeared from the sources, the whole diagram is shown, and the view is fitted to it if the isolation had an arrangement; added and removed classes that disappeared are dropped. When the scan changed the classes that an arranged isolation shows, they are laid out again (§4.4). The steps of "undo" are not saved.
 - If the personal file is missing, read the previous arrangement from the workspace's `.classscanner/` directory or, for a folder outside a workspace, from the extension's global storage. All saves go to the personal directory.
 
 ## 7. Configuration

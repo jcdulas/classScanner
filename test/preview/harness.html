@@ -152,7 +152,7 @@
       // which gives the whole diagram back. `direction=Uses` (or `Used by`) chooses in the side panel,
       // before isolating, which neighbors are followed; `at=0.59:0.54` makes the steps after the
       // extension right-click another card; `neighbors` shows the neighbors of that card alone;
-      // `undo` presses Ctrl+Z after the other steps.
+      // `undo` presses Ctrl+Z after the other steps; `rescan` then scans the folder again.
       isolation: async () => {
         const steps = (parameters.get('text') || '').split(',');
         const host = document.querySelector('.diagram-host');
@@ -210,6 +210,13 @@
         if (steps.includes('undo')) {
           window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
           await wait(1100);
+        }
+        // `rescan` scans again and finds the same classes; `rescan=-Statistics` finds them without
+        // that class, as if it had been deleted. A later `rescan` then finds it again, as a new class.
+        for (const step of steps.filter((candidate) => candidate.startsWith('rescan'))) {
+          classNameLeftOutOfRescan = step.startsWith('rescan=-') ? step.slice('rescan=-'.length) : undefined;
+          document.querySelector('.glass-button[title="Scan the folder again"]').click();
+          await wait(2000);
         }
         if (steps.includes('exit')) {
           await chooseInMenu('Exit isolation');
@@ -329,6 +336,10 @@
     window.previewOpenedSources = [];
     let graphFiles = [];
     let graphNodes = [];
+    let lastGraphMessage;
+    let hasStartedScenario = false;
+    /** The name of a class that the next scans do not find, set by the `rescan=-Name` step. */
+    let classNameLeftOutOfRescan;
     window.acquireVsCodeApi = () => ({
       setState() {},
       postMessage(message) {
@@ -337,8 +348,21 @@
           fetch('graph.json').then((response) => response.json()).then((graphMessage) => {
             graphFiles = graphMessage.graph.files;
             graphNodes = graphMessage.graph.nodes;
+            lastGraphMessage = graphMessage;
             window.postMessage(graphMessage, '*');
           });
+        } else if (message.type === 'rescan') {
+          // Stands for a scan: the host sends the graph again, with the state it has on disk, which
+          // is the one of the first load. A scenario can ask for a graph without one class.
+          const graph = lastGraphMessage.graph;
+          const leftOutIds = graph.nodes.filter((node) => node.name === classNameLeftOutOfRescan).map((node) => node.id);
+          const scannedGraph = {
+            ...graph,
+            nodes: graph.nodes.filter((node) => !leftOutIds.includes(node.id)),
+            edges: graph.edges.filter((edge) => !leftOutIds.includes(edge.from) && !leftOutIds.includes(edge.to)),
+          };
+          window.postMessage({ type: 'scanStarted', folder: lastGraphMessage.report.folder, depth: 0 }, '*');
+          wait(300).then(() => window.postMessage({ ...lastGraphMessage, graph: scannedGraph }, '*'));
         } else if (message.type === 'openSource') {
           window.previewOpenedSources.push(`${graphFiles[message.file]}:${message.line}`);
         } else if (message.type === 'requestPreciseCalls') {
@@ -361,7 +385,9 @@
             .filter((file) => file >= 0)
             .map((file) => ({ file, ranges: [{ firstLine: 6, lastLine: 26 }] }));
           window.postMessage({ type: 'changes', reference: message.reference || 'main', files }, '*');
-        } else if (message.type === 'diagramShown') {
+        } else if (message.type === 'diagramShown' && !hasStartedScenario) {
+          // A scan asked by the scenario shows the diagram a second time: the scenario runs once.
+          hasStartedScenario = true;
           wait(900).then(() => SCENARIOS[scenario]()).then(() => wait(700)).then(() => {
             document.title = 'preview-ready';
           });

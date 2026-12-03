@@ -286,9 +286,15 @@ export class DiagramStore {
     this.recomputeAllCardLayouts();
     this.recomputeVisibility();
 
+    const isIsolationArrangementOutdated = this.isIsolationArrangementOutdated(Object.keys(state.isolationPositions ?? {}));
+    if (isIsolationArrangementOutdated) {
+      // The view follows the classes to their new places.
+      this.camera = undefined;
+    }
     // A saved arrangement of the isolation is shown as it is, even when the whole diagram has
     // no positions in this layout yet: those are computed when the isolation ends.
-    if (this.hasDiagramPositions || this.isolationPositions !== null) {
+    const hasArrangement = this.hasDiagramPositions || this.isolationPositions !== null;
+    if (hasArrangement && !isIsolationArrangementOutdated) {
       this.placeCardsWithoutPosition();
       this.phase = 'ready';
       this.emit(['graph', 'positions', 'cards', 'relations', 'visibility', 'groups', 'selection', 'ui']);
@@ -296,6 +302,25 @@ export class DiagramStore {
       this.emit(['graph', 'cards', 'relations', 'visibility', 'groups', 'selection', 'ui']);
       await this.computeLayout(false);
     }
+  }
+
+  /**
+   * True when a scan changed which classes the isolation shows, so that its arrangement no longer
+   * fits them: a new neighbor has no place in it, or a class that left the neighborhood, or the
+   * sources, leaves a hole. The shown classes are then laid out again, as after any other change
+   * of what an isolation shows (spec §4.4). `arrangedIds` are the classes that the arrangement
+   * placed, including those that the new graph no longer has.
+   */
+  private isIsolationArrangementOutdated(arrangedIds: string[]): boolean {
+    const positions = this.isolationPositions;
+    if (positions === null) {
+      return false;
+    }
+    const showsNewClass = Array.from(this.visibleNodeIds).some((id) => !positions.has(id));
+    // A class that a namespace or folder filter hides keeps its place in the arrangement.
+    const isHiddenByFilter = (id: string) => this.nodeById.has(id) && !this.nodeIdsKeptByFilters.has(id);
+    const lostClass = arrangedIds.some((id) => !this.visibleNodeIds.has(id) && !isHiddenByFilter(id));
+    return showsNewClass || lostClass;
   }
 
   // ---------------------------------------------------------------------------
@@ -1134,6 +1159,10 @@ export class DiagramStore {
       if (state.isolationPositions !== undefined) {
         this.isolationPositions = new Map(Object.entries(state.isolationPositions).filter(([id]) => exists(id)));
       }
+    } else if (state.isolationPositions !== undefined) {
+      // The saved view looked at the arrangement of the isolation, which is gone with it: without
+      // a camera, the renderer shows the whole diagram.
+      this.camera = undefined;
     }
   }
 

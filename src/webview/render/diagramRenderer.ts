@@ -510,10 +510,14 @@ export class DiagramRenderer {
     return this.store.selection.size === 0 ? null : this.store.focusedNodeIds();
   }
 
-  /** Places the camera the first time a graph is shown, then tells the extension host. */
+  /**
+   * Places the camera the first time a graph is shown, then tells the extension host. After a
+   * new scan the camera stays where the user left it, unless the store dropped it because what
+   * it looked at is gone (an isolation that the scan ended or laid out again).
+   */
   private showLoadedDiagram(): void {
     this.isWaitingToShowDiagram = false;
-    if (!this.hasPlacedCamera) {
+    if (!this.hasPlacedCamera || this.store.camera === undefined) {
       this.hasPlacedCamera = true;
       if (this.store.camera !== undefined) {
         this.camera.setState(this.store.camera);
