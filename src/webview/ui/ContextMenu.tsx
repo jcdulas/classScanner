@@ -39,10 +39,14 @@ export function ContextMenu({ controller }: ContextMenuProps) {
       {
         label: `Isolate neighborhood (${store.isolationDepth} ${store.isolationDepth === 1 ? 'level' : 'levels'})`,
         icon: 'isolate',
-        action: () => store.isolate(node.id),
+        action: () => void store.isolate(node.id),
       },
-      'separator',
     );
+    if (store.isolation !== null) {
+      // Like the display modes, it applies to the whole selection.
+      items.push({ label: `Remove from isolation (${classes})`, icon: 'minus', action: () => void store.removeFromIsolation(ids) });
+    }
+    items.push('separator');
     // One entry per file of the class: its header, and its source file when there is one.
     for (const target of openTargetsOf(node, store.graph.files)) {
       const icon = target.isHeader ? 'header' : 'code';
@@ -75,7 +79,13 @@ export function ContextMenu({ controller }: ContextMenuProps) {
     items.push({ label: 'Fit to view', icon: 'fit', action: () => controller.fitToView() });
   }
   if (store.isolation !== null) {
-    items.push('separator', { label: 'Exit isolation', icon: 'close', action: () => store.clearIsolation() });
+    items.push('separator');
+    // Offered wherever the right-click lands, until the isolation shows every class it can reach.
+    if (store.canExtendIsolation) {
+      const levels = store.isolation.depth + 1;
+      items.push({ label: `Extend isolation to ${levels} levels`, icon: 'plus', action: () => void store.extendIsolation() });
+    }
+    items.push({ label: 'Exit isolation', icon: 'close', action: () => void store.clearIsolation() });
   }
 
   // Keeps the menu inside the view when the click is near the right or bottom edge.

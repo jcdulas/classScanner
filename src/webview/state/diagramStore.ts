@@ -27,7 +27,14 @@ import { pushOverlappingCards } from '../model/overlap';
 import { PreciseCalls, createEmptyPreciseCalls } from '../model/preciseCalls';
 import { placeNewItems } from '../model/placement';
 import { GroupBox, computeGroupBoxes } from '../model/sceneGeometry';
-import { IsolationState, computeVisibleNodeIds, findNeighborhood, passesEntityFilters } from '../model/visibility';
+import {
+  IsolationState,
+  canExtendIsolation,
+  computeVisibleNodeIds,
+  findIsolatedNodeIds,
+  findNeighborhood,
+  passesEntityFilters,
+} from '../model/visibility';
 
 export type ChangeTopic =
   /** A new graph was loaded: everything must be rebuilt. */
@@ -96,6 +103,7 @@ interface ArrangementSnapshot {
   positionsGrouping: Partial<Record<LayoutKind, GroupingKind>>;
   displayModes: Map<string, 'compact' | 'full'>;
   collapsedGroups: Set<string>;
+  isolationPositions: Map<string, Point> | null;
 }
 
 const MAX_UNDO_STEPS = 50;
@@ -134,6 +142,8 @@ export class DiagramStore {
   cardLayouts = new Map<string, CardLayout>();
   groupKeyByNode = new Map<string, string>();
   visibleNodeIds = new Set<string>();
+  /** The classes that the filters keep: the visible ones, and those that only the isolation hides. */
+  nodeIdsKeptByFilters = new Set<string>();
 
   // ---- Session state, not saved ----
   phase: DiagramPhase = 'waiting';
@@ -141,7 +151,15 @@ export class DiagramStore {
   failureMessage = '';
   selection = new Set<string>();
   isolation: IsolationState | null = null;
+  /** The depth that an isolation starts with, chosen in the side panel. */
   isolationDepth = 1;
+  /**
+   * The arrangement of the isolation: positions of the shown classes, once a layout was computed
+   * for them alone (spec §4.4). Null when no class is isolated, and while the isolated classes
+   * are still at their place in the whole diagram. It is never saved and it leaves the positions
+   * of the whole diagram untouched, so that leaving the isolation gives the diagram back as it was.
+   */
+  private isolationPositions: Map<string, Point> | null = null;
   levelOfDetail: LevelOfDetail = 'compact';
   contextMenu: ContextMenuState | null = null;
   isSidePanelOpen = true;
@@ -180,14 +198,24 @@ export class DiagramStore {
     return PERSISTED_TOPICS.some((topic) => change.topics.has(topic));
   }
 
-  /** Positions of the cards in the current layout. */
+  /** Where the cards are drawn: the arrangement of the isolation when there is one, else the whole diagram. */
   get positions(): Map<string, Point> {
+    return this.isolationPositions ?? this.diagramPositions;
+  }
+
+  /** Positions of the cards of the whole diagram in the current layout: the ones that are saved. */
+  private get diagramPositions(): Map<string, Point> {
     let positions = this.positionsByLayout.get(this.layout);
     if (positions === undefined) {
       positions = new Map();
       this.positionsByLayout.set(this.layout, positions);
     }
     return positions;
+  }
+
+  /** True when the whole diagram has positions in the current layout, computed for the current grouping. */
+  private get hasDiagramPositions(): boolean {
+    return this.diagramPositions.size > 0 && this.positionsGrouping[this.layout] === this.grouping;
   }
 
   /** Group boxes and collapsing only exist in the grouped layout; elsewhere groups are shown by color. */
@@ -236,13 +264,22 @@ export class DiagramStore {
     this.selection = new Set(Array.from(this.selection).filter((id) => this.nodeById.has(id)));
     if (this.isolation !== null && !this.nodeById.has(this.isolation.nodeId)) {
       this.isolation = null;
+      this.isolationPositions = null;
+    }
+    if (this.isolation !== null) {
+      const addedClasses = this.isolation.addedClasses.filter((added) => this.nodeById.has(added.nodeId));
+      const removedIds = this.isolation.removedIds.filter((id) => this.nodeById.has(id));
+      this.isolation = { ...this.isolation, addedClasses, removedIds };
+    }
+    if (this.isolationPositions !== null) {
+      const kept = Array.from(this.isolationPositions).filter(([id]) => this.nodeById.has(id));
+      this.isolationPositions = new Map(kept);
     }
     this.recomputeGroupKeys();
     this.recomputeAllCardLayouts();
     this.recomputeVisibility();
 
-    const savedPositionsMatch = this.positions.size > 0 && this.positionsGrouping[this.layout] === this.grouping;
-    if (savedPositionsMatch) {
+    if (this.hasDiagramPositions) {
       this.placeCardsWithoutPosition();
       this.phase = 'ready';
       this.emit(['graph', 'positions', 'cards', 'relations', 'visibility', 'groups', 'selection', 'ui']);
@@ -262,13 +299,18 @@ export class DiagramStore {
     await this.computeLayout(true);
   }
 
-  /** Computes the current layout from scratch, which discards the manual moves of this layout. */
+  /**
+   * Computes the current layout from scratch, which discards the manual moves of this layout.
+   * While a class is isolated, only the shown classes are placed, and their positions become the
+   * arrangement of the isolation: the positions of the whole diagram are left as they are (spec §4.4).
+   */
   async computeLayout(animate: boolean): Promise<void> {
     if (this.graph === undefined) {
       return;
     }
     const layout = this.layout;
     const grouping = this.grouping;
+    const isolation = this.isolation;
     const requestNumber = ++this.layoutRequestCount;
     this.phase = 'layouting';
     this.emit(['ui']);
@@ -279,8 +321,20 @@ export class DiagramStore {
         // result is the one to show. This one may place classes that are hidden by now.
         return;
       }
-      this.positionsByLayout.set(layout, new Map(Object.entries(result.positions)));
-      this.positionsGrouping[layout] = grouping;
+      const positions = new Map(Object.entries(result.positions));
+      if (isolation === null) {
+        this.positionsByLayout.set(layout, positions);
+        this.positionsGrouping[layout] = grouping;
+      } else if (this.isolation?.nodeId === isolation.nodeId && layout === this.layout) {
+        this.isolationPositions = positions;
+        // A class that a namespace or folder filter showed while the layout was computed.
+        this.placeCardsWithoutPosition();
+      } else {
+        // The isolation that this layout was computed for ended meanwhile: its positions are of no use.
+        this.phase = 'ready';
+        this.emit(['ui']);
+        return;
+      }
       this.lastLayoutDurationMs = result.durationMs;
       if (layout === this.layout && this.collapsedGroups.size > 0) {
         // The layout gave collapsed groups the room of their members: take it back.
@@ -306,8 +360,13 @@ export class DiagramStore {
     this.rememberForUndo();
     this.layout = layout;
     this.collapsedGroups.clear();
-    const hasPositions = this.positions.size > 0 && this.positionsGrouping[layout] === this.grouping;
-    if (hasPositions) {
+    if (this.isolation !== null) {
+      // The shown classes get an arrangement of their own in the new layout. The whole diagram
+      // would show them far apart, at the places they have among the hidden classes.
+      await this.computeLayout(true);
+      return;
+    }
+    if (this.hasDiagramPositions) {
       this.placeCardsWithoutPosition();
       this.emit(['positions', 'groups', 'ui'], true, true);
     } else {
@@ -335,8 +394,10 @@ export class DiagramStore {
   private buildLayoutInput(): LayoutInput {
     const structural = new Set(this.settings.structuralRelations);
     // Classes hidden by a "Show" filter take no room; those hidden by namespace or folder keep theirs.
+    // While a class is isolated, only the shown classes take room: the layout puts them together.
+    const isPlaced = (node: ClassNode) => (this.isolation === null ? passesEntityFilters(node, this.filters) : this.visibleNodeIds.has(node.id));
     const nodes = this.graph!.nodes
-      .filter((node) => passesEntityFilters(node, this.filters))
+      .filter(isPlaced)
       .map((node) => {
         const card = this.cardLayouts.get(node.id)!;
         return { id: node.id, width: card.width, height: card.height, group: this.groupKeyByNode.get(node.id) ?? '' };
@@ -415,6 +476,7 @@ export class DiagramStore {
         this.displayModes.set(node.id, mode);
       }
     }
+    this.markDiagramPositionsOutdatedIfIsolated();
     this.recomputeAllCardLayouts();
     this.emit(['cards', 'ui']);
     await this.computeLayout(true);
@@ -439,8 +501,7 @@ export class DiagramStore {
     }
     if (this.isolation !== null) {
       // The neighborhood depends on the active relations.
-      this.recomputeVisibility();
-      this.emit(['relations', 'visibility']);
+      void this.showIsolationChange(['relations']);
     } else {
       this.emit(['relations']);
     }
@@ -470,6 +531,7 @@ export class DiagramStore {
         this.positionsByLayout.delete(layout);
       }
     }
+    this.markDiagramPositionsOutdatedIfIsolated();
     this.emit(['visibility']);
     await this.computeLayout(true);
   }
@@ -600,6 +662,7 @@ export class DiagramStore {
       positionsGrouping: { ...this.positionsGrouping },
       displayModes: new Map(this.displayModes),
       collapsedGroups: new Set(this.collapsedGroups),
+      isolationPositions: this.isolationPositions === null ? null : new Map(this.isolationPositions),
     };
   }
 
@@ -610,6 +673,8 @@ export class DiagramStore {
     this.positionsGrouping = snapshot.positionsGrouping;
     this.displayModes = snapshot.displayModes;
     this.collapsedGroups = snapshot.collapsedGroups;
+    // The isolation is not part of the snapshot: its arrangement only comes back while a class is isolated.
+    this.isolationPositions = this.isolation === null ? null : snapshot.isolationPositions;
     this.recomputeGroupKeys();
     this.recomputeAllCardLayouts();
     // The filters are not part of the snapshot: a class shown since then has no place in it yet.
@@ -618,44 +683,146 @@ export class DiagramStore {
     this.emit(['positions', 'cards', 'groups', 'ui'], true);
   }
 
-  isolate(nodeId: string): void {
-    this.isolation = { nodeId, depth: this.isolationDepth };
-    this.recomputeVisibility();
-    this.emit(['visibility', 'ui']);
+  // ---------------------------------------------------------------------------
+  // Isolation (spec §4.4, §4.6)
+  // ---------------------------------------------------------------------------
+
+  async isolate(nodeId: string): Promise<void> {
+    this.isolation = { nodeId, depth: this.isolationDepth, addedClasses: [], removedIds: [] };
+    await this.showIsolationChange();
   }
 
-  clearIsolation(): void {
+  /**
+   * Adds classes to the isolation, when it does not show them yet: a class that the user asks to
+   * see, with a search for example, must not stay hidden by the isolation (spec §4.6). Each class
+   * comes alone; extending the isolation afterwards shows its neighbors too.
+   */
+  async addToIsolation(ids: string[]): Promise<void> {
+    if (this.graph === undefined || this.isolation === null) {
+      return;
+    }
+    const before = findIsolatedNodeIds(this.isolation, this.graph.edges, this.activeRelations);
+    const missingIds = ids.filter((id) => this.nodeById.has(id) && !before.has(id));
+    if (missingIds.length === 0) {
+      return;
+    }
+    // A class that was removed by hand comes back first: this is enough when it is a neighbor.
+    const removedIds = this.isolation.removedIds.filter((id) => !missingIds.includes(id));
+    const isolation = { ...this.isolation, removedIds };
+    const isolated = findIsolatedNodeIds(isolation, this.graph.edges, this.activeRelations);
+    const addedClasses = missingIds.filter((id) => !isolated.has(id)).map((nodeId) => ({ nodeId, depthWhenAdded: isolation.depth }));
+    this.isolation = { ...isolation, addedClasses: [...isolation.addedClasses, ...addedClasses] };
+    await this.showIsolationChange();
+  }
+
+  /**
+   * Takes classes out of the isolation: they are hidden, and stay hidden when the isolation is
+   * extended. They leave the selection too, which only holds classes that can be seen.
+   */
+  async removeFromIsolation(ids: string[]): Promise<void> {
     if (this.isolation === null) {
       return;
     }
-    this.isolation = null;
-    this.recomputeVisibility();
-    this.emit(['visibility', 'ui']);
+    const removedIds = Array.from(new Set([...this.isolation.removedIds, ...ids]));
+    this.isolation = { ...this.isolation, removedIds };
+    this.selection = new Set(Array.from(this.selection).filter((id) => !ids.includes(id)));
+    await this.showIsolationChange(['selection']);
   }
 
-  setIsolationDepth(depth: number): void {
+  /**
+   * Shows the whole diagram again, with its own positions: the arrangement of the isolation is
+   * dropped, and the cards go back to the place they have among the others.
+   */
+  async clearIsolation(): Promise<void> {
+    if (this.isolation === null) {
+      return;
+    }
+    const hadOwnArrangement = this.isolationPositions !== null;
+    this.isolation = null;
+    this.isolationPositions = null;
+    this.recomputeVisibility();
+    if (!this.hasDiagramPositions) {
+      // The layout, the grouping or a "Show" filter changed during the isolation, where only the
+      // shown classes were placed: the whole diagram is laid out now.
+      this.emit(['visibility', 'ui']);
+      await this.computeLayout(true);
+      return;
+    }
+    this.placeCardsWithoutPosition();
+    if (hadOwnArrangement) {
+      this.emit(['visibility', 'positions', 'ui'], true, true);
+    } else {
+      this.emit(['visibility', 'ui']);
+    }
+  }
+
+  async setIsolationDepth(depth: number): Promise<void> {
     this.isolationDepth = Math.min(5, Math.max(1, Math.round(depth)));
     if (this.isolation !== null) {
       this.isolation = { ...this.isolation, depth: this.isolationDepth };
-      this.recomputeVisibility();
-      this.emit(['visibility', 'ui']);
+      await this.showIsolationChange();
     } else {
       this.emit(['ui']);
     }
   }
 
+  /**
+   * Called after a change of what the isolation shows: another class, another depth, or another
+   * set of active relations. Without an arrangement of the isolation, cards appear and disappear
+   * in place. With one, the layout is computed again for the classes shown now, so that new
+   * classes get a real place and hidden ones leave no hole, as when a "Show" filter changes
+   * (spec §4.4). This discards the manual moves made in the isolation, and can be undone.
+   */
+  private async showIsolationChange(otherTopics: ChangeTopic[] = []): Promise<void> {
+    const shownBefore = this.visibleNodeIds;
+    this.recomputeVisibility();
+    this.emit([...otherTopics, 'visibility', 'ui']);
+    const shown = this.visibleNodeIds;
+    const isSameSet = shown.size === shownBefore.size && Array.from(shown).every((id) => shownBefore.has(id));
+    if (this.isolationPositions !== null && !isSameSet) {
+      this.rememberForUndo();
+      await this.computeLayout(true);
+    }
+  }
+
+  /**
+   * While a class is isolated, a layout only places the shown classes. When what changed concerns
+   * every class (a "Show" filter, the display mode of all cards), the positions of the whole
+   * diagram no longer fit: forgetting which grouping they were computed for makes them count as
+   * missing, so the whole diagram is laid out again when the isolation ends.
+   */
+  private markDiagramPositionsOutdatedIfIsolated(): void {
+    if (this.isolation !== null) {
+      delete this.positionsGrouping[this.layout];
+    }
+  }
+
+  /** False when no class is isolated, or when the isolation already reaches every class it can. */
+  get canExtendIsolation(): boolean {
+    if (this.graph === undefined || this.isolation === null) {
+      return false;
+    }
+    return canExtendIsolation(this.isolation, this.graph.edges, this.activeRelations);
+  }
+
+  /**
+   * Shows one more level of neighbors around the isolated class. Only this isolation grows:
+   * the next one starts again at the depth of the side panel.
+   */
+  async extendIsolation(): Promise<void> {
+    if (this.isolation === null) {
+      return;
+    }
+    this.isolation = { ...this.isolation, depth: this.isolation.depth + 1 };
+    await this.showIsolationChange();
+  }
+
   /** The selected classes and their direct neighbors through the active relations (spec §4.6, focus). */
   focusedNodeIds(): Set<string> {
-    const focused = new Set<string>();
     if (this.graph === undefined) {
-      return focused;
+      return new Set();
     }
-    for (const id of this.selection) {
-      for (const neighbor of findNeighborhood(id, 1, this.graph.edges, this.activeRelations)) {
-        focused.add(neighbor);
-      }
-    }
-    return focused;
+    return findNeighborhood(this.selection, 1, this.graph.edges, this.activeRelations);
   }
 
   // ---------------------------------------------------------------------------
@@ -677,6 +844,25 @@ export class DiagramStore {
     }
     this.selection = selection;
     this.emit(['selection']);
+  }
+
+  /**
+   * Grows the selection by one level: adds the classes that the selected ones are related to,
+   * through the active relations and in both directions. These are the classes that the focus
+   * highlights around the selection, so each call selects what was highlighted (spec §4.6).
+   * Classes hidden by a filter or by the isolation are left out.
+   */
+  extendSelectionToNeighbors(): void {
+    const selection = new Set(this.selection);
+    for (const id of this.focusedNodeIds()) {
+      if (this.visibleNodeIds.has(id)) {
+        selection.add(id);
+      }
+    }
+    if (selection.size > this.selection.size) {
+      this.selection = selection;
+      this.emit(['selection']);
+    }
   }
 
   clearSelection(): void {
@@ -893,9 +1079,12 @@ export class DiagramStore {
   private recomputeVisibility(): void {
     if (this.graph === undefined) {
       this.visibleNodeIds = new Set();
+      this.nodeIdsKeptByFilters = new Set();
       return;
     }
-    this.visibleNodeIds = computeVisibleNodeIds(this.graph, this.filters, this.isolation, this.activeRelations);
+    this.nodeIdsKeptByFilters = computeVisibleNodeIds(this.graph, this.filters, null, this.activeRelations);
+    this.visibleNodeIds =
+      this.isolation === null ? this.nodeIdsKeptByFilters : computeVisibleNodeIds(this.graph, this.filters, this.isolation, this.activeRelations);
   }
 
   private emit(topics: ChangeTopic[], animatePositions = false, fitView = false): void {

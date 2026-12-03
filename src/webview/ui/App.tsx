@@ -55,7 +55,7 @@ export function App({ controller }: AppProps) {
       } else if (store.selection.size > 0) {
         store.clearSelection();
       } else {
-        store.clearIsolation();
+        void store.clearIsolation();
       }
     };
     window.addEventListener('keydown', onKeyDown);

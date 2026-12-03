@@ -80,7 +80,8 @@ export class DiagramController {
 
   /**
    * Selects classes and moves the view to them. A collapsed group that hides a single class
-   * is expanded; classes hidden by a filter or by the isolation stay hidden, with a message.
+   * is expanded, and classes outside the isolation are added to it; classes hidden by a filter
+   * stay hidden, with a message.
    */
   async showClasses(ids: string[]): Promise<void> {
     const store = this.store;
@@ -92,12 +93,13 @@ export class DiagramController {
     if (groupKey !== undefined && store.collapsedGroups.has(groupKey)) {
       await store.toggleGroupCollapsed(groupKey);
     }
+    await store.addToIsolation(knownIds);
     store.select(knownIds, 'replace');
     const shownIds = knownIds.filter((id) => store.visibleNodeIds.has(id));
     const hiddenCount = knownIds.length - shownIds.length;
     if (hiddenCount > 0) {
       const what = knownIds.length === 1 ? `${store.nodeById.get(knownIds[0])!.name} is` : `${hiddenCount} of these ${knownIds.length} classes are`;
-      store.showWarning(`${what} hidden by a filter or by the isolation.`);
+      store.showWarning(`${what} hidden by a filter.`);
     }
     if (shownIds.length === 1) {
       this.renderer?.focusNode(shownIds[0]);
@@ -123,8 +125,9 @@ export class DiagramController {
     this.host.post({ type: 'requestChanges', reference });
   }
 
-  /** Moves the view to a class without selecting it. */
-  revealNode(id: string): void {
+  /** Moves the view to a class without selecting it. A class outside the isolation is added to it first. */
+  async revealNode(id: string): Promise<void> {
+    await this.store.addToIsolation([id]);
     this.renderer?.focusNode(id);
   }
 

@@ -56,7 +56,11 @@ export function TopBar({ controller }: TopBarProps) {
         />
         <GlassButton
           icon="relayout"
-          title="Recompute the layout: reclaims free space and discards manual moves in this layout"
+          title={
+            store.isolation === null
+              ? 'Recompute the layout: reclaims free space and discards manual moves in this layout'
+              : 'Recompute the layout of the isolated classes only: puts them next to each other'
+          }
           isDisabled={isBusy || !hasGraph}
           onPress={() => void store.recomputeLayout()}
         />

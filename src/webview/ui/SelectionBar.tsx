@@ -39,7 +39,7 @@ export function SelectionBar({ controller }: SelectionBarProps) {
       <span class="bar-divider" />
       {single !== undefined && (
         <>
-          <GlassButton icon="isolate" label="Isolate" title="Show only this class and its neighbors" onPress={() => store.isolate(single.id)} />
+          <GlassButton icon="isolate" label="Isolate" title="Show only this class and its neighbors" onPress={() => void store.isolate(single.id)} />
           {openTargets.map((target) => (
             <GlassButton
               key={target.file}

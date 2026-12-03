@@ -26,8 +26,7 @@ export function StatusPill({ controller }: ControllerProps) {
       <span class="status-muted">{LEVEL_LABELS[store.levelOfDetail]}</span>
       {store.isolation !== null && (
         <span class="chip">
-          Isolated: {store.nodeById.get(store.isolation.nodeId)?.name}
-          <GlassButton icon="close" title="Exit isolation" onPress={() => store.clearIsolation()} />
+          Isolated: {store.nodeById.get(store.isolation.nodeId)?.name}, {store.isolation.depth} {store.isolation.depth === 1 ? 'level' : 'levels'}          <GlassButton icon="close" title="Exit isolation" onPress={() => void store.clearIsolation()} />
         </span>
       )}
       <span class="status-muted" title={report.pairedFolder === undefined ? undefined : `Scanned together with ${report.pairedFolder}`}>

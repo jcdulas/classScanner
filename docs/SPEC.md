@@ -292,6 +292,10 @@ Three layouts to choose from in the toolbar, computed in a web worker:
 - Switching layout animates the transition. Each layout keeps its own manual positions.
 - "Recompute layout" computes the current layout again: it reclaims the room freed by compact cards and discards the manual positions of that layout.
 - The layout only places the classes kept by the "Show" filters (entity types, forward-declared classes). Changing one of these filters computes the current layout again, so that hidden classes leave no hole and shown ones get a real place; the other layouts are computed again when they are shown. This discards the manual positions, and can be undone. The namespace and folder filters hide cards in place instead: the other cards do not move.
+- Isolating a class (§4.6) also hides the other cards in place. A layout computed while a class is isolated then places only the classes that are shown, next to each other, and fits the view to them. This holds for "Recompute layout", a change of layout, a change of grouping, the display mode of every card and a "Show" filter.
+  - These positions are the arrangement of the isolation. They are kept apart from the positions of the whole diagram, which do not change, and they are not saved (§6).
+  - Once the isolation has an arrangement, it is computed again each time the shown classes change: the isolation is extended, its depth changes, another class is isolated, or a relation type that changes the neighborhood is toggled. New classes get a real place and hidden ones leave no hole. This discards the manual moves made in the isolation, and can be undone.
+  - Leaving the isolation drops its arrangement: the cards go back, with an animation, to their place in the whole diagram. When the whole diagram has no up-to-date positions (the layout, the grouping, a "Show" filter or the display mode of every card changed during the isolation), it is laid out then.
 
 ### 4.5 Edge readability at scale
 
@@ -316,21 +320,45 @@ Three layouts to choose from in the toolbar, computed in a web worker:
 | Click on a class | Selects it alone, with neighborhood focus: its relations are highlighted, the rest is dimmed. Nothing else: a click never opens a file |
 | Double-click on a class | Opens what is under the pointer in the editor: the member on a member line, the class elsewhere. It opens the definition, in the `.cpp` file, unless the side panel says the declaration (see below) |
 | Shift+double-click on a class | The same, on the other side: the declaration when a double-click opens the definition |
-| Ctrl+click on a class (Cmd on macOS), or Shift+click | Adds the class to the selection, or removes it |
+| Ctrl+click on a class (Cmd on macOS) | Adds the class to the selection. On a class that is already selected, or on the background: extends the selection to the next level of neighbors (see below) |
+| Shift+click on a class | Adds the class to the selection, or removes it |
 | Click on a group title | Selects the classes of the group |
 | "Isolate" (context menu) | Shows only the class and its neighbors up to N levels (N adjustable from 1 to 5) |
+| "Extend isolation" (context menu, while a class is isolated) | Shows one more level of neighbors around the isolated class (see below) |
+| "Remove from isolation" (context menu of a class, while a class is isolated) | Hides the selected classes, which contain the class under the pointer (see below) |
 | Click on an arrow | Opens the declaration of its relation in the editor (see below). The arrow under the pointer is drawn in the accent color, with a hand cursor |
 | Alt+double-click on a card | Cycles the mode `auto` → `full` → `compact` |
 | Double-click on a group title | Collapses or expands the group |
-| Right-click | Context menu: display modes, isolate, open the header or the source file of the class, go to the member under the pointer (to its declaration or to its definition, when a method is defined outside its class), exports of the selection, collapse the group |
+| Right-click | Context menu: display modes, isolate, extend the isolation, remove classes from it, open the header or the source file of the class, go to the member under the pointer (to its declaration or to its definition, when a method is defined outside its class), exports of the selection, collapse the group |
 | "Show Class in Diagram", in the editor | Right-click in a C or C++ file, or the command palette: selects in the diagram the class that the line of the cursor belongs to, and moves the view to it (see below) |
-| Ctrl+F | Search by name (substring, case-insensitive) among classes, methods and attributes. Enter recenters on the class of the result, Ctrl+Enter opens the result in the editor, on the side that a double-click opens |
+| Ctrl+F | Search by name (substring, case-insensitive) among classes, files, methods and attributes (see below). Enter recenters on the class of the result, or on the classes of a file; Ctrl+Enter opens the result in the editor, on the side that a double-click opens, and a file at its first line |
 | Ctrl+Z, Ctrl+Y | Undo and redo the changes of the arrangement: moves (one step per drag), display modes, collapsed groups, layout, grouping, "Recompute layout", the layout computed for a "Show" filter (the filter itself stays as it is). Up to 50 steps, kept until the next scan |
 | Escape | Closes the menu, then clears the selection, then leaves the isolation |
 
 A tooltip shows the qualified name of a card when its text is not readable, the counts of a merged link, and the relation of the arrow under the pointer with the file and line that a click opens (`Composition: Engine → Timer · click to open engine.h:12`).
 
 Each mouse gesture does one thing. On a card, a click selects, a drag moves and a double-click opens the code: selecting or moving a card never opens a file by accident. An arrow has nothing to select or to move, so a click on it opens its declaration; the highlight of the arrow under the pointer shows beforehand that a click does something there.
+
+Extending the selection and the isolation, one level of neighbors at a time:
+
+- The neighbors of a class are the classes it has a relation with, among the relation types that are switched on, in both directions: the classes it uses and the classes that use it.
+- Ctrl+click extends the selection to the neighbors of all the selected classes. These are the classes that the neighborhood focus leaves undimmed around the selection, so each click selects what was highlighted, and the next click goes one level further. Classes hidden by a filter or by the isolation are not selected. Ctrl+click never removes a class from the selection: Shift+click does.
+- A double-click with Ctrl held does nothing more than its two clicks, so that quick Ctrl+clicks never open a file.
+- An isolation starts with the depth of the side panel. While a class is isolated, the context menu offers "Extend isolation to N levels" wherever the right-click lands: on a class, on a group or on the background. It adds one level to that isolation only: the next isolation starts again at the depth of the side panel. The entry is not offered once the isolation reaches every class it can. The status shows the current number of levels. Changing the depth in the side panel sets the isolation back to that depth.
+
+Adding classes to the isolation and removing classes from it:
+
+- A class that the user asks to see is added to the isolation when the isolation does not show it: a search result, "Show Class in Diagram" from the editor, and the classes shown from the analysis panel (§4.9) or from the interface of a selection (§4.8). Only a filter can keep it hidden.
+- An added class comes alone, without its neighbors. Each time the isolation is extended afterwards, it gets one level of neighbors, like the classes that were already shown.
+- "Remove from isolation" hides the selected classes and takes them out of the selection. A removed class stays hidden when the isolation is extended; the classes that are reached through it are still shown. It comes back when the user asks to see it again, with a search for example.
+- Added and removed classes belong to one isolation: isolating a class again starts without them. They are not part of what "undo" restores.
+- When the isolation has an arrangement (§4.4), adding or removing a class computes it again, like extending the isolation.
+
+Searching by name:
+
+- A class is matched on its qualified name, a method or an attribute on its name, and a file on its name without its folders. The results list the classes first, then the files, then the members; in each kind, the names that start with the text come first, then the shorter names.
+- A file result stands for the classes that the file declares or implements: choosing it selects them all and moves the view to them.
+- The search looks at the classes that the filters keep. While a class is isolated it also finds the classes outside the isolation, marked "outside the isolation" in the list: choosing one adds it to the isolation.
 
 Opening the declaration of a relation:
 
@@ -365,7 +393,7 @@ From the editor to the diagram:
 
 - "Show Class in Diagram" takes the file and the line of the cursor of the active editor, and the diagram used last among those that contain the file.
 - The scan records the inclusive line ranges of class definitions and methods defined outside their class, including template headers. A nested class owns its own lines. Free functions and gaps between definitions have no owning class. For editor navigation, a line above every definition still shows the first class.
-- The class is selected and the view moves to it. A collapsed group that hides it is expanded. A class hidden by a filter or by the isolation stays hidden, and a message says so.
+- The class is selected and the view moves to it. A collapsed group that hides it is expanded. A class outside the isolation is added to it (see above). A class hidden by a filter stays hidden, and a message says so.
 - A file that is not part of an open diagram gives a message.
 
 Where files open, whatever opened them (a class, a member, an arrow, a search result):
@@ -566,6 +594,7 @@ interface FunctionUse {
 - Content: scan parameters (folder, depth), active layout and grouping criterion, positions per layout (indexed by qualified name), pinned display modes, collapsed groups, active relations, filters, the two zoom switches, what a double-click opens, camera.
 - After a rescan: known classes get their position back; new ones are placed near their group; entries of classes that disappeared are removed.
 - "Recompute layout" (§4.4) discards the manual positions of the current layout.
+- The isolation and its arrangement (§4.4) are not saved: a diagram opens whole, with the positions of the whole diagram.
 - If the personal file is missing, read the previous arrangement from the workspace's `.classscanner/` directory or, for a folder outside a workspace, from the extension's global storage. All saves go to the personal directory.
 
 ## 7. Configuration

@@ -1,26 +1,12 @@
-// Search by name (spec §4.6): a case-insensitive substring match on the names of the
-// classes, and on the names of their methods and attributes. Choosing a result selects its
-// class and moves the camera to it; the result can also be opened in the editor.
+// The search box (spec §4.6). Choosing a result selects its class, or the classes of its file,
+// and moves the camera to them; the result can also be opened in the editor. What is found
+// is decided in `model/search.ts`.
 
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { ClassNode, Graph, Member } from '../../shared/graphModel';
 import { DiagramController } from '../controller';
 import { codeLocationOf } from '../model/openTargets';
+import { SearchResult, findSearchResults } from '../model/search';
 import { Icon } from './Icon';
-
-const MAX_CLASS_RESULTS = 20;
-const MAX_MEMBER_RESULTS = 30;
-
-interface SearchResult {
-  key: string;
-  node: ClassNode;
-  /** Set when the result is a method or an attribute of `node`. */
-  member?: Member;
-  kind: 'class' | 'method' | 'attribute';
-  name: string;
-  /** Where the result is: the namespace of a class, the class of a member. */
-  context: string;
-}
 
 interface SearchBoxProps {
   controller: DiagramController;
@@ -51,8 +37,8 @@ export function SearchBox({ controller }: SearchBoxProps) {
     if (needle === '' || store.graph === undefined) {
       return [];
     }
-    return findResults(store.graph, store.visibleNodeIds, needle);
-  }, [query, store.graph, store.visibleNodeIds]);
+    return findSearchResults(store.graph, store.nodeIdsKeptByFilters, needle);
+  }, [query, store.graph, store.nodeIdsKeptByFilters]);
 
   const close = () => {
     setIsOpen(false);
@@ -60,15 +46,25 @@ export function SearchBox({ controller }: SearchBoxProps) {
   };
 
   const showInDiagram = (result: SearchResult) => {
-    controller.focusNode(result.node.id);
+    void controller.showClasses(result.classIds);
     close();
   };
 
   const openInEditor = (result: SearchResult) => {
-    // The same side as a double-click on the card: the definition or the declaration (spec §4.6).
-    const location = codeLocationOf(result.node, result.member, store.doubleClickOpens);
-    controller.openSource(location.file, location.line);
+    if (result.node !== undefined) {
+      // The same side as a double-click on the card: the definition or the declaration (spec §4.6).
+      const location = codeLocationOf(result.node, result.member, store.doubleClickOpens);
+      controller.openSource(location.file, location.line);
+    } else if (result.file !== undefined) {
+      controller.openSource(result.file, 1);
+    }
     close();
+  };
+
+  /** Says that choosing the result adds classes to the isolation. */
+  const isolationNote = (result: SearchResult) => {
+    const isOutside = store.isolation !== null && result.classIds.some((id) => !store.visibleNodeIds.has(id));
+    return isOutside ? ' · outside the isolation' : '';
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -99,7 +95,7 @@ export function SearchBox({ controller }: SearchBoxProps) {
           ref={inputRef}
           type="text"
           spellcheck={false}
-          placeholder="Search classes and members"
+          placeholder="Search classes and files"
           value={query}
           onInput={(event) => {
             setQuery(event.currentTarget.value);
@@ -134,7 +130,10 @@ export function SearchBox({ controller }: SearchBoxProps) {
             >
               <span class={`result-kind kind-${result.kind}`}>{result.kind}</span>
               <span class="result-name">{result.name}</span>
-              <span class="result-context">{result.context}</span>
+              <span class="result-context">
+                {result.context}
+                {isolationNote(result)}
+              </span>
               <span
                 class="result-open"
                 role="button"
@@ -153,34 +152,4 @@ export function SearchBox({ controller }: SearchBoxProps) {
       )}
     </div>
   );
-}
-
-/** The classes, then the members, whose name contains `needle` (already in lower case). */
-function findResults(graph: Graph, visibleNodeIds: Set<string>, needle: string): SearchResult[] {
-  const classes: SearchResult[] = [];
-  const members: SearchResult[] = [];
-  for (const node of graph.nodes) {
-    if (!visibleNodeIds.has(node.id)) {
-      continue;
-    }
-    if (node.id.toLowerCase().includes(needle)) {
-      classes.push({ key: node.id, node, kind: 'class', name: node.name, context: node.namespace });
-    }
-    const addMembers = (list: Member[], kind: 'method' | 'attribute') => {
-      for (const member of list) {
-        if (member.name.toLowerCase().includes(needle)) {
-          members.push({ key: `${node.id}|${kind}|${member.name}|${member.line}`, node, member, kind, name: member.name, context: node.name });
-        }
-      }
-    };
-    addMembers(node.attributes, 'attribute');
-    addMembers(node.methods, 'method');
-  }
-  // Names that start with the query come first, then shorter names.
-  const byRelevance = (first: SearchResult, second: SearchResult) => {
-    const firstStarts = first.name.toLowerCase().startsWith(needle) ? 0 : 1;
-    const secondStarts = second.name.toLowerCase().startsWith(needle) ? 0 : 1;
-    return firstStarts - secondStarts || first.name.length - second.name.length || first.key.localeCompare(second.key);
-  };
-  return [...classes.sort(byRelevance).slice(0, MAX_CLASS_RESULTS), ...members.sort(byRelevance).slice(0, MAX_MEMBER_RESULTS)];
 }

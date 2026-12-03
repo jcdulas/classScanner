@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.12
+
+- Ctrl + click on a selected class, or on the background, extends the selection to the next level of neighbors: the classes related to the selected ones through the relations that are switched on. Each click goes one level further. Ctrl + click no longer removes a class from the selection: use Shift + click.
+- While a class is isolated, the right-click menu offers **Extend isolation**, which shows one more level of neighbors. The status shows how many levels the isolation has.
+- The search also finds files by name: choosing a file shows the classes that it declares or implements.
+- While a class is isolated, the search finds the classes outside the isolation too, and choosing one adds it to the isolation. **Show Class in Diagram** and the lists of the analysis panel do the same, instead of saying that the class is hidden.
+- While a class is isolated, the right-click menu of a class offers **Remove from isolation**, which hides the selected classes.
+- While a class is isolated, **Recompute layout** and a change of layout place only the classes that are shown, next to each other, instead of leaving them scattered at their place in the whole diagram. Extending the isolation then lays them out again. Leaving the isolation gives the whole diagram back as it was.
+
 ## 0.1.11
 
 - The extension icon now shows an aligned class hierarchy in sage, lime and cream with forest-green outlines.

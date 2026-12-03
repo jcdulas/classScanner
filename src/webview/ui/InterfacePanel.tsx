@@ -131,7 +131,7 @@ function UsedClassSection({ usedClass, node, files, nameOf, isInitiallyOpen, con
           <span class="row-label">{node?.name ?? usedClass.id}</span>
           <span class="count">{usedClass.uses.length}</span>
         </PressableRow>
-        <GlassButton icon="locate" title={`Show ${usedClass.id} in the diagram`} onPress={() => controller.revealNode(usedClass.id)} />
+        <GlassButton icon="locate" title={`Show ${usedClass.id} in the diagram`} onPress={() => void controller.revealNode(usedClass.id)} />
       </div>
       {isOpen &&
         shownUses.map((use) => (

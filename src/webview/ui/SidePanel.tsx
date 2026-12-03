@@ -94,12 +94,15 @@ export function SidePanel({ controller }: SidePanelProps) {
       <Section title="Isolation" summary={isolatedName}>
         <div class="inline-setting">
           <span>Neighbor levels</span>
-          <Stepper label="Neighbor levels" value={store.isolationDepth} minimum={1} maximum={5} onChange={(depth) => store.setIsolationDepth(depth)} />
+          <Stepper label="Neighbor levels" value={store.isolationDepth} minimum={1} maximum={5} onChange={(depth) => void store.setIsolationDepth(depth)} />
         </div>
         {store.isolation === null ? (
           <div class="hint">Right-click a class and choose "Isolate" to show only its neighborhood.</div>
         ) : (
-          <GlassButton icon="close" label={`Exit isolation of ${isolatedName}`} title="Show the whole diagram again" onPress={() => store.clearIsolation()} />
+          <>
+            <div class="hint">Right-click the diagram and choose "Extend isolation" to show one more level, as long as there is one.</div>
+            <GlassButton icon="close" label={`Exit isolation of ${isolatedName}`} title="Show the whole diagram again" onPress={() => void store.clearIsolation()} />
+          </>
         )}
       </Section>
 

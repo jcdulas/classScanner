@@ -130,14 +130,68 @@
         }
         dragRectangle(first.x, first.y, first.x + 200, first.y, {});
       },
-      // Ctrl + click a card twice: selected, then unselected.
+      // Ctrl + click a card twice: selected, then selected with its direct neighbors. `count` is the
+      // number of levels of neighbors (1 by default): each level is one more Ctrl + click.
       ctrlClickTwice: async () => {
         const host = document.querySelector('.diagram-host');
         const point = { x: host.clientWidth * 0.52, y: host.clientHeight * 0.29 };
-        for (let count = 0; count < 2; count++) {
+        const clickCount = 1 + Number(parameters.get('count') || '1');
+        for (let count = 0; count < clickCount; count++) {
           mouse('pointerdown', point.x, point.y, { ctrlKey: true });
           mouse('pointerup', point.x, point.y, { ctrlKey: true });
           await wait(150);
+        }
+      },
+      // Right-click the card at the `x`, `y` point and isolate it, then choose "Extend isolation" in the
+      // menu `count` times (once by default), and leave the menu open to show what it offers next.
+      // `text` lists more steps, separated by commas, and leaves the menu closed: `recompute` presses
+      // "Recompute layout" right after isolating, which lays out the shown classes only; `search=Logger`
+      // types a name in the search box and chooses its first result, which adds it to the isolation
+      // (with `results`, the list of results stays open instead); `remove` takes the card at `x`, `y`
+      // out of the isolation; `menu` opens the menu at the end; `exit` leaves the isolation at the end,
+      // which gives the whole diagram back.
+      isolation: async () => {
+        const steps = (parameters.get('text') || '').split(',');
+        const host = document.querySelector('.diagram-host');
+        const x = host.clientWidth * Number(parameters.get('x'));
+        const y = host.clientHeight * Number(parameters.get('y'));
+        const chooseInMenu = async (labelStart) => {
+          mouse('contextmenu', x, y, { button: 2 });
+          await wait(200);
+          const item = Array.from(document.querySelectorAll('.context-menu .menu-item')).find((element) => element.textContent.startsWith(labelStart));
+          item.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+          await wait(400);
+        };
+        await chooseInMenu('Isolate');
+        if (steps.includes('recompute')) {
+          document.querySelector('.glass-button[title^="Recompute the layout"]').click();
+          await wait(1500);
+        }
+        for (let count = 0; count < Number(parameters.get('count') || '1'); count++) {
+          await chooseInMenu('Extend isolation');
+          await wait(1100);
+        }
+        const searchStep = steps.find((step) => step.startsWith('search='));
+        if (searchStep !== undefined) {
+          const input = document.querySelector('.search-field input');
+          input.focus();
+          input.value = searchStep.slice('search='.length);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          await wait(300);
+          if (!steps.includes('results')) {
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            await wait(1200);
+          }
+        }
+        if (steps.includes('remove')) {
+          await chooseInMenu('Remove from isolation');
+          await wait(1100);
+        }
+        if (steps.includes('exit')) {
+          await chooseInMenu('Exit isolation');
+          await wait(1100);
+        } else if (parameters.get('text') === '' || steps.includes('menu')) {
+          mouse('contextmenu', x, y, { button: 2 });
         }
       },
       // Select cards with a rectangle, then open the panel of the "LLM schema" button.

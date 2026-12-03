@@ -64,7 +64,9 @@ Select classes and take them elsewhere:
 | Mouse wheel | Zoom around the cursor |
 | Drag the background | Pan |
 | Click a card | Select it and highlight its relations; a click never opens a file |
-| Ctrl + click a card (Cmd on macOS) | Add it to the selection, or remove it; Shift + click does the same |
+| Ctrl + click a card (Cmd on macOS) | Add it to the selection |
+| Ctrl + click a selected card, or the background | Extend the selection to the next level of neighbors: click again to go one level further |
+| Shift + click a card | Add it to the selection, or remove it |
 | Ctrl + drag (Cmd on macOS) | Select the cards in a rectangle; with Shift, add them to the selection |
 | Drag a card or a group title | Move it; dragging a selected card moves the whole selection |
 | Double-click a member line | Open the member in the source file (`.cpp`): the code of a method |
@@ -73,8 +75,8 @@ Select classes and take them elsewhere:
 | Click an arrow | Open the line that declares the relation: the base class, the attribute, the method or the code that uses the other class, the `#include`, the `friend` declaration |
 | Alt + double-click a card | Cycle its display mode: auto, full, compact |
 | Double-click a group title | Collapse or expand the group |
-| Right-click | Display modes, isolate, open the header or the source file, go to the member under the pointer, exports, collapse the group |
-| Ctrl + F | Search a class, a method or an attribute |
+| Right-click | Display modes, isolate, extend the isolation by one level of neighbors, remove classes from it, open the header or the source file, go to the member under the pointer, exports, collapse the group |
+| Ctrl + F | Search a class, a file, a method or an attribute. A file shows the classes it declares or implements |
 | Ctrl + Z, Ctrl + Y | Undo and redo moves, display modes, collapsed groups and layout changes |
 | Escape | Close the menu, clear the selection, then leave the isolation |
 
@@ -97,6 +99,10 @@ Two switches of the side panel, under **Zoomed out**, set what happens when you 
 - **Merge relations** (off by default): every relation stays drawn. Turn it on to merge the relations between two groups into a single link when the view is far away.
 
 **Recompute layout** lays the diagram out again. It reclaims the room left by cards made compact, and discards the manual moves of the current layout; like every change of the arrangement, it can be undone with Ctrl + Z. Checking or unchecking a kind under **Show** (classes, structs, unions, enums, templates, forward-declared only) does the same, so that hidden classes leave no hole; the namespace and folder filters hide cards without moving the others.
+
+Isolating a class also hides the other cards without moving any. To bring the isolated classes together, press **Recompute layout** or change the layout: while a class is isolated, only the classes that are shown are placed, and extending the isolation lays them out again. Leaving the isolation gives the whole diagram back as it was.
+
+The search also finds the classes outside the isolation: choosing one adds it to the isolation, as does **Show Class in Diagram** from the editor. To take a class out, right-click it and choose **Remove from isolation**.
 
 While a diagram is open, saving a C++ file covered by the scan updates the diagram and keeps its arrangement. The scan depth and exclusion patterns apply to saves in both the selected folder and its paired folder. The depth is requested the first time you scan a folder. Click **Depth** in the status bar to change it.
 

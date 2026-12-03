@@ -6,7 +6,9 @@
 //   Shift + drag on the background rectangle selection, added to the current selection
 //   drag a card or a group title   move it; dragging a selected card moves the whole selection
 //   click a card                   select it alone
-//   Ctrl/Cmd + click a card        add it to the selection, or remove it (Shift + click does the same)
+//   Ctrl/Cmd + click a card        add it to the selection; on a card that is already selected, or on
+//                                  the background, extend the selection to the next level of neighbors
+//   Shift + click a card           add it to the selection, or remove it
 //   click an arrow                 open the declaration of its relation in the editor
 //   double-click a card            open what is under the pointer in the editor: the member on a
 //                                  member line, the class elsewhere. It opens the side that the
@@ -192,6 +194,11 @@ export class PointerInteraction {
     // Ctrl or Shift keeps the current selection and changes it; a plain click replaces it.
     const keepsSelection = pressed.modifiers.command || pressed.modifiers.shift;
     if (target === undefined) {
+      if (pressed.modifiers.command) {
+        // No card to aim at: each Ctrl + click on the background takes one more level of neighbors.
+        store.extendSelectionToNeighbors();
+        return;
+      }
       // Cards hide the arrows that pass behind them, so an arrow is only looked for outside of the cards.
       const declaration = keepsSelection ? undefined : this.context.relationDeclarationAt(world);
       if (declaration !== undefined) {
@@ -206,10 +213,24 @@ export class PointerInteraction {
       store.select(this.context.groupMemberIds(target.key), keepsSelection ? 'add' : 'replace');
       return;
     }
+    if (pressed.modifiers.command) {
+      // Ctrl + click only grows the selection: by the card, then by one level of neighbors per click.
+      if (store.selection.has(target.id)) {
+        store.extendSelectionToNeighbors();
+      } else {
+        store.select([target.id], 'add');
+      }
+      return;
+    }
     store.select([target.id], keepsSelection ? 'toggle' : 'replace');
   }
 
   private onDoubleClick(event: MouseEvent): void {
+    if (event.ctrlKey || event.metaKey) {
+      // Two quick Ctrl + clicks extend the selection by two levels: they must not also open a file
+      // or collapse a group.
+      return;
+    }
     const { store } = this.context;
     const world = this.worldPoint(event);
     const target = this.context.hitTest(world);
