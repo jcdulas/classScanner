@@ -1,35 +1,37 @@
 // Builds a source bundle: source files put one after the other in Markdown files, to give
 // them to a language model that analyzes the code and writes git patches (spec §4.7).
 //
-// A bundle has one part per Markdown file. A part starts with an index of the files that it
-// holds (how to read it and how to answer, their tree with their sizes, their classes:
-// sourceBundleIndex.ts); then come the sections of these files, each with the complete,
-// unchanged content of a file (sourceBundleFile.ts). The files that go together, such as a
-// header and its source file, follow each other (sourceBundleOrder.ts). A part never exceeds
-// a size, 250 KB by default, so a bundle has as many parts as it needs. A part describes
-// nothing of the other parts: it can be used alone.
+// A bundle has one part per Markdown file. A part is structured with tags, the way Claude
+// reads long documents best. It starts with a description of the files that it holds (how to
+// read it, their tree with their sizes, their classes); then come the documents of these
+// files, each with the complete, unchanged content of a file (sourceBundleFile.ts); it ends
+// with how to answer. These texts around the documents are the frame of the part
+// (sourceBundleIndex.ts). The files that go together, such as a header and its source file,
+// follow each other (sourceBundleOrder.ts). A part never exceeds a size, 250 KB by default, so
+// a bundle has as many parts as it needs. A part describes nothing of the other parts: it can
+// be used alone.
 //
 // This module only builds texts: sourceBundleWriter.ts reads and writes the files.
 
 import path from 'node:path';
 import { BundleSourceFile, FileSection, absolutePathOf, describeFile, longestPieceOf, renderFileSections } from './sourceBundleFile';
-import { BundleClass, BundleRepository, PartContent, renderPartIndex } from './sourceBundleIndex';
+import { BundleClass, BundleRepository, PartContent, PartFrame, renderPartFrame } from './sourceBundleIndex';
 import { FileLink, groupRelatedFiles } from './sourceBundleOrder';
 
 /** The largest Markdown file that the tools that receive the export accept: 250 KB. */
 export const MAX_PART_BYTES = 250_000;
 
 /**
- * Part numbers used to measure an index before the number of parts is known: no index has
- * longer ones, so the real index is never larger than the measured one.
+ * Part numbers used to measure a frame before the number of parts is known: no frame has
+ * longer ones, so the real frame is never larger than the measured one.
  */
 const LONGEST_PART_NUMBER = 9999;
 
 /**
- * Room left free when the largest section of a file is computed. The index of a part gives
+ * Room left free when the largest section of a file is computed. The frame of a part gives
  * totals (size, lines, tokens) whose number of digits is only known once the file is cut.
  */
-const INDEX_MARGIN_BYTES = 64;
+const FRAME_MARGIN_BYTES = 64;
 
 /** The git repository of the files, and where their root folder is in it. */
 export interface BundleGitLocation extends BundleRepository {
@@ -44,7 +46,7 @@ export interface BundleOptions {
   git: BundleGitLocation | undefined;
   /** For example `2026-12-08`. */
   exportDate: string;
-  /** The classes that the files declare, for the indexes and to keep their files together. */
+  /** The classes that the files declare, to list them and to keep their files together. */
   classes: BundleClass[];
   /** `MAX_PART_BYTES` unless a test wants small parts. */
   maxPartBytes?: number;
@@ -69,8 +71,8 @@ export function buildSourceBundle(sourceFiles: BundleSourceFile[], options: Bund
   for (const bundleClass of options.classes) {
     classesByFile.set(bundleClass.file, [...(classesByFile.get(bundleClass.file) ?? []), bundleClass]);
   }
-  /** The index of a part that holds these sections, with the given place among the parts. */
-  const indexOf = (sections: FileSection[], partNumber: number, partCount: number): string => {
+  /** The frame of a part that holds these sections, with the given place among the parts. */
+  const frameOf = (sections: FileSection[], partNumber: number, partCount: number): PartFrame => {
     const content: PartContent = {
       rootPath: options.rootPath,
       repository: options.git,
@@ -80,17 +82,20 @@ export function buildSourceBundle(sourceFiles: BundleSourceFile[], options: Bund
       sections,
       classesByFile,
     };
-    return renderPartIndex(content);
+    return renderPartFrame(content);
   };
-  const longestIndexBytes = (sections: FileSection[]) => Buffer.byteLength(indexOf(sections, LONGEST_PART_NUMBER, LONGEST_PART_NUMBER));
-  /** Whether a part can hold these sections, with the index that it then has. */
-  const fitsInPart = (sections: FileSection[]) => longestIndexBytes(sections) + sectionBytes(sections) <= maxPartBytes;
+  const longestFrameBytes = (sections: FileSection[]) => {
+    const frame = frameOf(sections, LONGEST_PART_NUMBER, LONGEST_PART_NUMBER);
+    return Buffer.byteLength(frame.start) + Buffer.byteLength(frame.end);
+  };
+  /** Whether a part can hold these sections, with the frame that it then has. */
+  const fitsInPart = (sections: FileSection[]) => longestFrameBytes(sections) + sectionBytes(sections) <= maxPartBytes;
 
   const sectionsOf = (sourceFile: BundleSourceFile): FileSection[] => {
     const file = describeFile(sourceFile, { absolutePath: absolutePathOf(options.rootPath, sourceFile.path), patchPath: patchPathOf(sourceFile.path, options) });
-    // The largest section of a file is what a part can hold beside the index of that file alone.
-    const indexAlone = longestIndexBytes([{ file, piece: longestPieceOf(file), text: '' }]);
-    return renderFileSections(file, maxPartBytes - indexAlone - INDEX_MARGIN_BYTES);
+    // The largest section of a file is what a part can hold inside the frame of that file alone.
+    const frameAlone = longestFrameBytes([{ file, piece: longestPieceOf(file), text: '' }]);
+    return renderFileSections(file, maxPartBytes - frameAlone - FRAME_MARGIN_BYTES);
   };
 
   // The file that declares a class goes with the files that define its methods.
@@ -121,9 +126,10 @@ export function buildSourceBundle(sourceFiles: BundleSourceFile[], options: Bund
   }
 
   return parts.map((partSections, partIndex) => {
-    const text = indexOf(partSections, partIndex + 1, parts.length) + partSections.map((section) => section.text).join('');
+    const frame = frameOf(partSections, partIndex + 1, parts.length);
+    const text = frame.start + partSections.map((section) => section.text).join('') + frame.end;
     if (Buffer.byteLength(text) > maxPartBytes) {
-      // Cannot happen: the parts were filled with an index at least as long as this one.
+      // Cannot happen: the parts were filled with a frame at least as long as this one.
       throw new Error(`Part ${partIndex + 1} of the export is larger than ${maxPartBytes} bytes.`);
     }
     return text;

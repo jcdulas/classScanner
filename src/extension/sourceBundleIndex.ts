@@ -1,7 +1,11 @@
-// The start of each part of a source bundle (sourceBundle.ts): its title and its index. The
-// index is what a language model reads first: how to read the part, how to answer about it
-// (the bundles are made to analyze code and to get git patches), the tree of its files with
-// their sizes, and where their classes are.
+// What a part of a source bundle (sourceBundle.ts) has around the documents of its files.
+// Before them, what a language model reads first: what the part is, how to read it, the tree
+// of its files with their sizes, and where their classes are. After them, how to answer: the
+// bundles are made to analyze code and to get git patches.
+//
+// The part is structured with tags, as Anthropic recommends for prompts with long documents:
+// the documents first, each in a `<document>` tag, and the instructions about the answer at
+// the end, close to the question that the user writes after the attached files.
 //
 // A part only describes the files that it holds, so that it can be given to a model alone,
 // without the other parts.
@@ -51,6 +55,12 @@ export interface PartContent {
   classesByFile: Map<string, BundleClass[]>;
 }
 
+/** The text of a part before the documents of its files, and its text after them. */
+export interface PartFrame {
+  start: string;
+  end: string;
+}
+
 /** The classes of the graph that the given files declare, sorted by name. */
 export function classesOfFiles(graph: Graph, filePaths: string[]): BundleClass[] {
   const wanted = new Set(filePaths);
@@ -67,31 +77,21 @@ export function classesOfFiles(graph: Graph, filePaths: string[]): BundleClass[]
   return classes.sort((first, second) => (first.id < second.id ? -1 : first.id > second.id ? 1 : 0));
 }
 
-/** Everything that comes before the sections of a part. It ends with a line break. */
-export function renderPartIndex(content: PartContent): string {
-  const hasSeveralParts = content.partCount > 1;
-  const position = hasSeveralParts ? `: part ${content.partNumber} of ${content.partCount}` : '';
-  const lines = [BUNDLE_MARKER, `# Sources of \`${projectNameOf(content.rootPath)}\`${position}`, '', introduction(content)];
-  if (hasSeveralParts) {
-    lines.push(
-      '',
-      `This Markdown file is part ${content.partNumber} of an export in ${content.partCount} parts. ` +
-        'It only describes the files that it holds: the other parts hold other files of the project.',
-    );
-  }
-  lines.push('', '## How to read this export', '', ...READING_RULES);
-  lines.push('', '## How to answer', '', ...answerRules(content));
-  lines.push('', '## Files', '', 'The first line is the root folder of the project. Each file is followed by its size and its number of lines.', '');
-  lines.push('```text', ...fileTreeLines(content), '```', '');
+/** Both texts end with a line break. */
+export function renderPartFrame(content: PartContent): PartFrame {
+  const start = [BUNDLE_MARKER, '<source_export>', '<description>', ...descriptionLines(content), '</description>'];
+  start.push('<reading_instructions>', ...READING_RULES, '</reading_instructions>');
+  start.push('<file_tree>', ...fileTreeLines(content), '</file_tree>');
   const classes = classesOfPart(content);
   if (classes.length > 0) {
-    lines.push('## Classes', '', 'The classes that these files declare, each with the line of its declaration:', '');
-    lines.push(...classes.map((bundleClass) => classLine(bundleClass, content.rootPath)), '');
+    start.push('<classes>', ...classes.map((bundleClass) => classLine(bundleClass, content.rootPath)), '</classes>');
   }
-  return lines.join('\n');
+  start.push('<documents>', '');
+  const end = ['</documents>', '<answer_instructions>', ...answerRules(content), '</answer_instructions>', '</source_export>', ''];
+  return { start: start.join('\n'), end: end.join('\n') };
 }
 
-function introduction(content: PartContent): string {
+function descriptionLines(content: PartContent): string[] {
   const wholeFileCount = content.sections.filter((section) => section.piece === undefined).length;
   const pieceCount = content.sections.length - wholeFileCount;
   const held: string[] = [];
@@ -105,21 +105,32 @@ function introduction(content: PartContent): string {
   const lineCount = sum(content.sections.map(lineCountOf));
   // About one token for four characters, as for the schema (spec §4.7).
   const tokenCount = Math.round(sum(content.sections.map((section) => (section.piece ?? section.file).text.length)) / 4);
-  return (
-    `This document gives a language model the source code that it has to analyze and to change: ${held.join(' and ')} ` +
-    `of the project \`${projectNameOf(content.rootPath)}\`, unchanged (${formatSize(byteCount)}, ${countOf(lineCount, 'line')}, about ${tokenCount} tokens). ` +
-    `It was exported on ${content.exportDate} by classScanner, a VS Code extension, from classes selected in a class diagram.`
-  );
+  const projectName = path.posix.basename(content.rootPath) || content.rootPath;
+  const lines = [
+    `Source code that a language model has to analyze and to change: ${held.join(' and ')} of the project ${projectName}, ` +
+      `unchanged (${formatSize(byteCount)}, ${countOf(lineCount, 'line')}, about ${tokenCount} tokens). ` +
+      `Exported on ${content.exportDate} by classScanner, a VS Code extension, from classes selected in a class diagram.`,
+  ];
+  if (content.partCount > 1) {
+    lines.push(
+      `This is part ${content.partNumber} of an export in ${content.partCount} parts. ` +
+        'It only describes the files that it holds: the other parts hold other files of the project.',
+    );
+  }
+  return lines;
 }
 
 const READING_RULES = [
-  '- Each source file has a section that starts with the heading `## File:` and its absolute path, written with `/` on every system, Windows included.',
-  '- The code block of a section is the content of the file, character for character: nothing is added, removed, escaped or reformatted. ' +
-    'Its fence has more than three backticks when the file itself has three backticks in a row.',
-  '- The list above the block gives the path of the file for patches, its size, its encoding and its line endings. ' +
-    'When that list says that the block does not end with a line break in the file, the line break before the closing fence is not part of the file.',
-  '- A file too large for one Markdown file is cut into pieces ("piece 1 of 3"), in parts that follow each other: the blocks of the pieces put end to end give the file. ' +
-    'The section of a piece gives its lines in the file.',
+  '- Each source file is in a <document> tag. <source> is its absolute path, written with / on every system, Windows included. ' +
+    '<patch_path> is its path for git patches. <size> and <encoding> give its size, its encoding and its line endings.',
+  '- <document_content> holds the content of the file, character for character, from the line after the opening tag to the line before the closing tag: ' +
+    'nothing is added, removed, reformatted or escaped. The characters <, > and & are those of the file, not XML entities. ' +
+    'The tag ends with a number (<document_content_2>) when the file itself contains its closing tag.',
+  '- When a <note> says that the content does not end with a line break in the file, the line break before the closing tag is not part of the file.',
+  '- A file too large for one Markdown file is cut into pieces, in parts that follow each other. ' +
+    '<piece> tells which piece a document holds, and its lines in the file. The contents of the pieces put end to end give the file.',
+  '- <file_tree> starts with the root folder of the project. Each file is followed by its size and its number of lines. ' +
+    '<classes> lists the classes that these files declare, each with the line of its declaration.',
 ];
 
 /**
@@ -128,18 +139,18 @@ const READING_RULES = [
  */
 function answerRules(content: PartContent): string[] {
   const repository = content.repository;
-  let patchBase = `No git repository was found: the paths for patches are relative to the root folder of the project, \`${content.rootPath}\`.`;
+  let patchBase = `No git repository was found: the paths for patches are relative to the root folder of the project, ${content.rootPath}.`;
   if (repository !== undefined) {
-    const branch = repository.branch === undefined ? '' : `branch \`${repository.branch}\`, `;
-    patchBase = `The paths for patches are relative to the root of the git repository, \`${repository.rootPath}\` (${branch}commit \`${repository.commit}\`).`;
+    const branch = repository.branch === undefined ? '' : `branch ${repository.branch}, `;
+    patchBase = `The paths for patches are relative to the root of the git repository, ${repository.rootPath} (${branch}commit ${repository.commit}).`;
   }
   return [
-    '- Name a file by its path for patches, and a place in it by its class or its function, with a quote of the lines concerned. ' +
-      'The lines of the code blocks are not numbered: do not rely on counting them.',
+    '- Name a file by its <patch_path>, and a place in it by its class or its function, with a quote of the lines concerned. ' +
+      'The lines of the files are not numbered: do not rely on counting them.',
     '- Write every change of the code as a git patch in unified diff format, in a `diff` code block. For each file, write the lines ' +
-      '`diff --git a/<path> b/<path>`, `--- a/<path>` and `+++ b/<path>`, where `<path>` is its path for patches. ' +
+      '`diff --git a/<patch_path> b/<patch_path>`, `--- a/<patch_path>` and `+++ b/<patch_path>`, with the text of its <patch_path> tag. ' +
       patchBase,
-    '- In a patch, copy the unchanged lines and the removed lines exactly from the code block, with their spaces and their tabs, ' +
+    '- In a patch, copy the unchanged lines and the removed lines exactly from <document_content>, with their spaces and their tabs, ' +
       'and keep three unchanged lines before and after each change. Do not reformat, re-indent or move code that the change does not need.',
     '- The patch is applied by hand with `git apply --recount --ignore-whitespace`, which finds each change by its unchanged lines: ' +
       'they matter more than the numbers of the `@@` lines, which can be approximate. ' +
@@ -176,14 +187,9 @@ function classesOfPart(content: PartContent): BundleClass[] {
 }
 
 function classLine(bundleClass: BundleClass, rootPath: string): string {
-  const definitions = bundleClass.definitionFiles.map((file) => `\`${absolutePathOf(rootPath, file)}\``).join(', ');
+  const definitions = bundleClass.definitionFiles.map((file) => absolutePathOf(rootPath, file)).join(', ');
   const methods = definitions === '' ? '' : `; methods defined in ${definitions}`;
-  return `- \`${bundleClass.id}\` (${bundleClass.kind}): \`${absolutePathOf(rootPath, bundleClass.file)}\` line ${bundleClass.line}${methods}`;
-}
-
-/** The name of the root folder, for the title: `project` for `C:/work/project`. */
-function projectNameOf(rootPath: string): string {
-  return path.posix.basename(rootPath) || rootPath;
+  return `${bundleClass.id} (${bundleClass.kind}): ${absolutePathOf(rootPath, bundleClass.file)} line ${bundleClass.line}${methods}`;
 }
 
 /** A folder or a file of the tree. Only a folder has children. */

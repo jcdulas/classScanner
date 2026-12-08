@@ -54,7 +54,7 @@ Select classes and take them elsewhere:
 - **A compact schema for an LLM**, ready to paste into a prompt.
 - **Their interface with the rest of the code**, as a list or as text.
 - **A `.zip` of their source files**, headers and `.cpp` together.
-- **Their source files as Markdown for an LLM**: every file in full, in `.md` files of 250 KB at most, each with an index of its files and of their classes.
+- **Their source files as Markdown for an LLM**: every file in full, in `.md` files of 250 KB at most, structured with tags, each with the tree of its files and their classes.
 
 ![The selection bar, light theme](docs/images/selection.png)
 
@@ -169,8 +169,8 @@ relations
 The same **Sources** button also writes these files one after the other in Markdown files, to attach to a question in the web interface of a language model: ask it to analyze the code, or to change it.
 
 - A Markdown file never exceeds 250 KB, so a large selection gives several files: `engine.md`, `engine-2.md`, `engine-3.md`...
-- Each file starts with what the model needs: how to read the export, how to answer, the tree of the files that it holds with their sizes and line counts, and their classes with the file and line of their declaration. A Markdown file only describes its own files, so it can be given to a model without the others.
-- Every source file is there in full and unchanged, in a code block. A header and its source file follow each other, in the same Markdown file when it can hold them.
+- Each file is structured with tags (`<documents>`, `<document>`, `<source>`, `<document_content>`...), the way Claude reads long documents best: what the file holds and how to read it, the tree of its source files with their sizes and line counts, their classes with the file and line of their declaration, the source files themselves, then how to answer. A Markdown file only describes its own files, so it can be given to a model without the others.
+- Every source file is there in full and unchanged, between its tags. A header and its source file follow each other, in the same Markdown file when it can hold them.
 - Paths are absolute and written with `/`, also on Windows: `C:/work/project/inc/core/engine.h`. Each file also has its path in the git repository, for patches.
 
 The export asks the model to write its changes as git patches. Save a patch of the answer in a file, then apply it from the root of the repository:

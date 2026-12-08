@@ -101,7 +101,7 @@ async function exportBundle(context: SourceExportContext, root: string, files: s
   const result = await writeSourceBundle({
     root,
     files,
-    // The classes of the index come from the diagram, whose files must be the same ones.
+    // The classes that the export lists come from the diagram, whose files must be the same ones.
     graph: root === context.graph.root ? context.graph : undefined,
     targetPath: target.fsPath,
     exportDate: now.slice(0, 10),

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.16
+
+- The Markdown export of sources is now structured with tags, the way Claude reads long documents best, instead of Markdown headings and code blocks: `<description>`, `<reading_instructions>`, `<file_tree>`, `<classes>`, then one `<document>` per source file with its `<source>`, its `<patch_path>` and its `<document_content>`. The content of a file is still written as it is, without XML entities. The instructions about the answer now come last, after the source files.
+
 ## 0.1.15
 
 - New export of the sources of the selected classes as **Markdown for an LLM**, beside the `.zip` archive: the **Sources** button of the selection bar and **Export sources** in the right-click menu now ask for the format. The Markdown files are made to be attached to a question in the web interface of a language model, to analyze the code or to get git patches.

@@ -1,13 +1,13 @@
 // One source file inside a source bundle (sourceBundle.ts): what is said about it, and its
-// content in a Markdown code block.
+// content, in a `<document>` tag.
 //
-// The content must come out of the Markdown file exactly as it went in (spec §4.7). Markdown
-// is text, so three things need care:
+// The content must come out of the Markdown file exactly as it went in (spec §4.7). Three
+// things need care:
 //   - the encoding: a file that is not valid UTF-8 is read as ISO-8859-1, where each byte is
 //     the character with the same number, so that no byte is lost;
-//   - the fence of the code block, which must be longer than any run of backticks of the file;
-//   - the end of the file: the closing fence needs a line of its own, so a line break is added
-//     after a content that does not end with one, and the section says so.
+//   - the tag around the content, whose closing tag must not be in the file;
+//   - the end of the file: the closing tag needs a line of its own, so a line break is added
+//     after a content that does not end with one, and the document says so.
 
 import { isUtf8 } from 'node:buffer';
 
@@ -21,7 +21,7 @@ export interface BundleSourceFile {
 export interface DescribedFile {
   /** Relative to the root of the project, with `/`. */
   path: string;
-  /** Absolute, with `/` on every system: the path in the heading of its section. */
+  /** Absolute, with `/` on every system: the `<source>` of its document. */
   absolutePath: string;
   /** The path to name the file with in a git patch: relative to the root of the git repository, with `/`. */
   patchPath: string;
@@ -39,9 +39,9 @@ export interface FilePaths {
   patchPath: string;
 }
 
-/** Written in the section of a block whose last line break is not in the file. */
+/** Written in the document of a content whose last line break is not in the file. */
 export const ADDED_LINE_BREAK_NOTE =
-  'This block does not end with a line break in the file: the line break before the closing fence was added.';
+  'The content does not end with a line break in the file: the line break before the closing tag was added.';
 
 const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);
 
@@ -76,7 +76,7 @@ export function renderFileSections(file: DescribedFile, maxSectionBytes: number)
     return [{ file, text: wholeFile }];
   }
   // The room left for the content of a piece: a section with the longest numbers it can have
-  // and no content, and the line break that may be added before the closing fence.
+  // and no content, and the line break that may be added before the closing tag.
   const maxPieceBytes = maxSectionBytes - Buffer.byteLength(renderSection(file, longestPieceOf(file))) - 1;
   if (maxPieceBytes < MINIMUM_PIECE_BYTES) {
     throw new Error(`The maximum size of a Markdown file is too small for ${file.path}.`);
@@ -113,7 +113,7 @@ export interface FileSection {
   file: DescribedFile;
   /** Undefined when the section holds the whole file. */
   piece?: FilePiece;
-  /** The Markdown text. It starts with an empty line, which separates it from what comes before. */
+  /** Its `<document>` tag, which ends with a line break. */
   text: string;
 }
 
@@ -125,45 +125,45 @@ export function longestPieceOf(file: DescribedFile): FilePiece {
   return { text: '', number: 9999, count: 9999, firstLine: file.lineCount, lastLine: file.lineCount, byteCount: file.byteCount };
 }
 
+/**
+ * The `<document>` of a file or of a piece. The tags are those that Anthropic recommends to
+ * give long documents to Claude: `<source>` for where a document comes from and
+ * `<document_content>` for its text. They are delimiters for a model, not XML for a parser:
+ * the content is written as it is, without entities, so that it stays the text of the file.
+ */
 function renderSection(file: DescribedFile, piece: FilePiece | undefined): string {
   const text = piece === undefined ? file.text : piece.text;
-  const pieceTitle = piece === undefined ? '' : ` (piece ${piece.number} of ${piece.count})`;
   const lines = [
-    '',
-    `## File: \`${file.absolutePath}\`${pieceTitle}`,
-    '',
-    `- Path for patches: \`${file.patchPath}\``,
-    `- ${countOf(file.byteCount, 'byte')}, ${countOf(file.lineCount, 'line')}, ${file.encoding}, ${file.lineEndings}`,
+    '<document>',
+    `<source>${file.absolutePath}</source>`,
+    `<patch_path>${file.patchPath}</patch_path>`,
+    `<size>${countOf(file.byteCount, 'byte')}, ${countOf(file.lineCount, 'line')}</size>`,
+    `<encoding>${file.encoding}, ${file.lineEndings}</encoding>`,
   ];
-  if (file.text.startsWith(BYTE_ORDER_MARK)) {
-    lines.push('- The file starts with a byte order mark (U+FEFF), kept at the start of its content.');
-  }
   if (piece !== undefined) {
-    lines.push(`- Piece ${piece.number} of ${piece.count}, lines ${piece.firstLine} to ${piece.lastLine}: the blocks of the pieces put end to end give the file.`);
+    lines.push(`<piece>${piece.number} of ${piece.count}: lines ${piece.firstLine} to ${piece.lastLine} of the file</piece>`);
+  }
+  if (file.text.startsWith(BYTE_ORDER_MARK)) {
+    lines.push('<note>The file starts with a byte order mark (U+FEFF), kept at the start of its content.</note>');
   }
   if (!text.endsWith('\n')) {
-    lines.push(`- ${ADDED_LINE_BREAK_NOTE}`);
+    lines.push(`<note>${ADDED_LINE_BREAK_NOTE}</note>`);
   }
-  const fence = fenceFor(file.text);
-  lines.push('', fence + languageOf(file.path), (text.endsWith('\n') ? text : `${text}\n`) + fence, '');
+  const tag = contentTagFor(file.text);
+  lines.push(`<${tag}>`, `${text.endsWith('\n') ? text : `${text}\n`}</${tag}>`, '</document>', '');
   return lines.join('\n');
 }
 
 /**
- * A fence that no line of the file can close: Markdown closes a code block at a line of at
- * least as many backticks as its opening fence, so the fence has one more than the longest run.
+ * The name of the tag around the content of a file: `document_content`, with a number at its
+ * end when the file itself contains the closing tag, which would end the content too early.
  */
-function fenceFor(text: string): string {
-  let longestRun = 0;
-  for (const run of text.match(/`+/g) ?? []) {
-    longestRun = Math.max(longestRun, run.length);
+function contentTagFor(text: string): string {
+  let tag = 'document_content';
+  for (let suffix = 2; text.includes(`</${tag}>`); suffix++) {
+    tag = `document_content_${suffix}`;
   }
-  return '`'.repeat(Math.max(3, longestRun + 1));
-}
-
-/** The language written after the opening fence, for syntax highlighting. */
-function languageOf(filePath: string): string {
-  return filePath.toLowerCase().endsWith('.c') ? 'c' : 'cpp';
+  return tag;
 }
 
 function describeLineEndings(lineBreakCount: number, windowsLineBreakCount: number): string {
