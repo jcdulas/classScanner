@@ -163,7 +163,7 @@ export class DiagramController {
     }
   }
 
-  /** Asks the extension host to save the source files of the selected classes in a .zip archive. */
+  /** Asks the extension host to export the source files of the selected classes; it asks for the format (spec §4.7). */
   exportSelectionSources(): void {
     this.host.post({ type: 'exportSources', nodeIds: Array.from(this.store.selection) });
   }

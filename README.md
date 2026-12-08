@@ -54,6 +54,7 @@ Select classes and take them elsewhere:
 - **A compact schema for an LLM**, ready to paste into a prompt.
 - **Their interface with the rest of the code**, as a list or as text.
 - **A `.zip` of their source files**, headers and `.cpp` together.
+- **Their source files as Markdown for an LLM**: every file in full, in `.md` files of 250 KB at most, each with an index of its files and of their classes.
 
 ![The selection bar, light theme](docs/images/selection.png)
 
@@ -161,7 +162,26 @@ relations
 
 ### Sources as a .zip
 
-**Export sources as .zip** saves the files of the selected classes, keeping the folder tree or flat. For each class it takes the file that declares it, the files that define its methods, and the files with the same name in the folder that resembles its own the most: `inc/core/engine.h` brings `src/core/engine.cpp` with it, and `include/myproject/engine.h` brings `src/engine.cpp`.
+**Sources**, in the selection bar, or **Export sources** in the right-click menu, saves the files of the selected classes in a `.zip` archive, keeping the folder tree or flat. For each class it takes the file that declares it, the files that define its methods, and the files with the same name in the folder that resembles its own the most: `inc/core/engine.h` brings `src/core/engine.cpp` with it, and `include/myproject/engine.h` brings `src/engine.cpp`.
+
+### Sources as Markdown for an LLM
+
+The same **Sources** button also writes these files one after the other in Markdown files, to attach to a question in the web interface of a language model: ask it to analyze the code, or to change it.
+
+- A Markdown file never exceeds 250 KB, so a large selection gives several files: `engine.md`, `engine-2.md`, `engine-3.md`...
+- Each file starts with what the model needs: how to read the export, how to answer, the tree of the files that it holds with their sizes and line counts, and their classes with the file and line of their declaration. A Markdown file only describes its own files, so it can be given to a model without the others.
+- Every source file is there in full and unchanged, in a code block. A header and its source file follow each other, in the same Markdown file when it can hold them.
+- Paths are absolute and written with `/`, also on Windows: `C:/work/project/inc/core/engine.h`. Each file also has its path in the git repository, for patches.
+
+The export asks the model to write its changes as git patches. Save a patch of the answer in a file, then apply it from the root of the repository:
+
+```sh
+git apply --recount --ignore-whitespace change.patch
+```
+
+`--recount` accepts the wrong line counts that a model often writes: git finds each change by the unchanged lines around it. `--ignore-whitespace` lets a patch copied from a web page apply to a file with Windows line endings.
+
+classScanner remembers the list of files of each export. **Export Diagram** > **Sources as Markdown: a saved list of files** exports a list again, with the files as they are now: after a patch is applied, the context of the model is up to date in two clicks, without selecting the classes again. The lists are kept per scanned folder in `~/.classscanner/`, beside the saved arrangement.
 
 ### Saved arrangement
 
@@ -174,7 +194,7 @@ classScanner saves your positions, pinned cards, collapsed groups, active relati
 | **classScanner: Scan Folder for C++ Classes** | Scans a folder and opens its diagram |
 | **classScanner: Rescan** | Scans the folder of the active diagram again |
 | **classScanner: Change Scan Depth** | Asks for another depth and scans the active diagram again |
-| **classScanner: Export Diagram** | Exports images, the schema for an LLM, or the sources of the selection |
+| **classScanner: Export Diagram** | Exports images, the schema for an LLM, the sources of the selection, or a saved list of sources again |
 
 ## Settings
 

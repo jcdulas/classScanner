@@ -116,7 +116,7 @@ export type WebviewToHostMessage =
   | { type: 'selectionResult'; nodeIds: string[] }
   /** `description` says what was copied, for the confirmation message. */
   | { type: 'copyToClipboard'; text: string; description: string }
-  /** Asks the host to save the source files of these classes in a .zip archive. */
+  /** Asks the host to export the source files of these classes: a .zip archive, or Markdown files for a language model. */
   | { type: 'exportSources'; nodeIds: string[] }
   /**
    * Asks for the lines that changed since a git reference (spec §4.9). Without `reference`,

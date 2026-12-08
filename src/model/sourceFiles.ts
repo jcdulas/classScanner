@@ -1,4 +1,4 @@
-// Finds the source files of a set of classes, for the "export sources as .zip" command.
+// Finds the source files of a set of classes, for the exports of sources (spec §4.7).
 //
 // The files of a class are:
 //   - the file that declares it (usually a header);

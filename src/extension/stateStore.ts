@@ -16,7 +16,7 @@ export class StateStore {
     private readonly legacyStorageFolder?: string,
     userHome = homedir(),
   ) {
-    this.filePath = path.join(userHome, '.classscanner', stateFileName(scannedFolder));
+    this.filePath = path.join(personalDirectory(userHome), `${personalFileStem(scannedFolder)}.json`);
   }
 
   /** Returns undefined when nothing was saved yet or when the file cannot be read. */
@@ -52,10 +52,16 @@ export class StateStore {
   }
 }
 
-function stateFileName(scannedFolder: string): string {
+/** The directory of the user where classScanner keeps what it saves. */
+export function personalDirectory(userHome: string): string {
+  return path.join(userHome, '.classscanner');
+}
+
+/** The start of the names of the files saved for a scanned folder: its name and a short hash of its path. */
+export function personalFileStem(scannedFolder: string): string {
   // Windows paths are case-insensitive: the same folder must always give the same file name.
   const normalizedPath = process.platform === 'win32' ? scannedFolder.toLowerCase() : scannedFolder;
   const hash = createHash('sha1').update(normalizedPath).digest('hex').slice(0, 8);
   const folderName = path.basename(scannedFolder).replace(/[^\w.-]/g, '_') || 'root';
-  return `${folderName}-${hash}.json`;
+  return `${folderName}-${hash}`;
 }

@@ -13,6 +13,7 @@ import { readSettings } from './configuration';
 import { runExportFlow } from './exportFlow';
 import { PreciseCallsResult } from './preciseCalls';
 import { ArchiveLayout } from './sourceArchive';
+import { BundleResult } from './sourceBundleWriter';
 import { StateStore } from './stateStore';
 
 const LAST_DEPTH_KEY = 'classScanner.lastDepth';
@@ -28,6 +29,8 @@ export interface ClassScannerApi {
   measureActiveDiagramPerformance(): Promise<FrameStatistics[]>;
   /** Saves the sources of the given classes of the active diagram; returns the number of files. */
   exportActiveDiagramSources(nodeIds: string[], layout: ArchiveLayout, targetPath: string): Promise<number>;
+  /** Saves the sources of the given classes of the active diagram as Markdown files for a language model. */
+  exportActiveDiagramSourceBundle(nodeIds: string[], targetPath: string): Promise<BundleResult>;
   /** Opens a file of the active diagram in the editor, as the diagram does. */
   openActiveDiagramSource(relativePath: string, line: number): Promise<void>;
   /** The qualified names of the classes selected in the active diagram. */
@@ -184,6 +187,12 @@ export function activate(context: vscode.ExtensionContext): ClassScannerApi {
         return Promise.reject(new Error('No active diagram'));
       }
       return activePanel.writeSourceArchive(nodeIds, layout, targetPath);
+    },
+    exportActiveDiagramSourceBundle: (nodeIds, targetPath) => {
+      if (activePanel === undefined) {
+        return Promise.reject(new Error('No active diagram'));
+      }
+      return activePanel.writeSourceBundle(nodeIds, targetPath);
     },
     openActiveDiagramSource: (relativePath, line) => {
       if (activePanel === undefined) {

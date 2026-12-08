@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.15
+
+- New export of the sources of the selected classes as **Markdown for an LLM**, beside the `.zip` archive: the **Sources** button of the selection bar and **Export sources** in the right-click menu now ask for the format. The Markdown files are made to be attached to a question in the web interface of a language model, to analyze the code or to get git patches.
+  - Every file is written in full and unchanged, in Markdown files of 250 KB at most (`engine.md`, `engine-2.md`...). A header and its source file follow each other.
+  - Each Markdown file starts with an index of the files that it holds: how to read it, how to answer, the tree of these files with their sizes, and their classes with the place of their declaration.
+  - Paths are absolute and written with `/`. Each file also has its path in the git repository, and the export asks the model for patches that `git apply --recount --ignore-whitespace` applies.
+- The list of files of each Markdown export is saved in `~/.classscanner/`. **Export Diagram** > **Sources as Markdown: a saved list of files** exports a list again with the files as they are now, without selecting the classes again.
+
 ## 0.1.14
 
 - Scanning again while a class is isolated, with an arrangement of its own: when the scan changes the classes that the isolation shows, they are laid out again and the view follows them. A new neighbor was put in a column beside the others, where it could cover another group, and a class that had left the neighborhood left a hole.

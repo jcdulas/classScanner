@@ -8,9 +8,12 @@ import { ExportFormat, ExportScope } from '../shared/messages';
 import { SchemaDetail, SchemaMemberLevel } from '../shared/savedState';
 import { DiagramPanel } from './diagramPanel';
 
-/** `format: 'sources'` is the .zip archive of source files, which the host builds itself. */
+/**
+ * `sources` and `savedSources` are the exports of source files, which the host builds itself
+ * (sourceExportFlow.ts): those of the selected classes, and those of a list saved by an earlier export.
+ */
 interface ExportChoice extends vscode.QuickPickItem {
-  format: ExportFormat | 'sources';
+  format: ExportFormat | 'sources' | 'savedSources';
   scope: ExportScope;
 }
 
@@ -21,7 +24,8 @@ const EXPORT_CHOICES: ExportChoice[] = [
   { label: 'SVG: selected classes', description: 'Selectable text', format: 'svg', scope: 'selection' },
   { label: 'Schema for an LLM: selected classes', description: 'Compact text', format: 'schema', scope: 'selection' },
   { label: 'Schema for an LLM: visible classes', description: 'Compact text', format: 'schema', scope: 'diagram' },
-  { label: 'Sources of the selected classes (.zip)', description: 'Headers and .cpp files', format: 'sources', scope: 'selection' },
+  { label: 'Sources of the selected classes', description: 'A .zip archive, or Markdown for an LLM', format: 'sources', scope: 'selection' },
+  { label: 'Sources as Markdown: a saved list of files', description: 'The files of an earlier export, as they are now', format: 'savedSources', scope: 'selection' },
 ];
 
 const SCALE_CHOICES = ['1', '2', '4'];
@@ -33,6 +37,8 @@ export async function runExportFlow(panel: DiagramPanel): Promise<void> {
   }
   if (choice.format === 'sources') {
     await panel.exportSources(await panel.requestSelection());
+  } else if (choice.format === 'savedSources') {
+    await panel.exportSavedSourceList();
   } else if (choice.format === 'schema') {
     await exportSchema(panel, choice.scope);
   } else {

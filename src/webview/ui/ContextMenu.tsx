@@ -70,7 +70,7 @@ export function ContextMenu({ controller }: ContextMenuProps) {
     items.push(
       'separator',
       { label: `Copy schema for an LLM (${classes})`, icon: 'copy', action: () => controller.copySelectionAsSchema() },
-      { label: `Export sources as .zip (${classes})`, icon: 'archive', action: () => controller.exportSelectionSources() },
+      { label: `Export sources (${classes})…`, icon: 'archive', action: () => controller.exportSelectionSources() },
     );
     if (store.hasGroupBoxes) {
       const groupKey = store.groupKeyByNode.get(node.id) ?? '';

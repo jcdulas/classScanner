@@ -88,6 +88,22 @@ async function testFixtureProject(api: ClassScannerApi): Promise<void> {
     assert.equal(fileCount, 2);
     assert.deepEqual(Object.keys(unzipSync(await readFile(zipPath))).sort(), [...expectedNames].sort());
   }
+  // The same two files as Markdown for a language model: listed with their class, and complete.
+  const bundlePath = path.join(OUTPUT_FOLDER, 'fixture-sources.md');
+  const bundle = await api.exportActiveDiagramSourceBundle(['geo::Scene'], bundlePath);
+  assert.deepEqual(bundle.partPaths, [bundlePath]);
+  assert.equal(bundle.exportedFileCount, 2);
+  const bundleText = await readFile(bundlePath, 'utf8');
+  // Paths are absolute and written with `/`, also on Windows, where the drive letter is in upper case.
+  const rootPath = folder.split(path.sep).join('/').replace(/^[a-z]:/, (drive) => drive.toUpperCase());
+  const sceneClass = '- `geo::Scene` (class): `' + rootPath + '/include/geometry/scene.h` line 10; methods defined in `' + rootPath + '/src/scene.cpp`';
+  assert.ok(bundleText.includes(sceneClass), 'The Markdown export lists the class with the absolute paths of its files');
+  assert.ok(bundleText.includes('## File: `' + rootPath + '/src/scene.cpp`'), 'The section of a file starts with its absolute path');
+  // For git patches, the path is relative to the root of the repository of this project, or to the scanned folder without git.
+  const hasPatchPath = ['test/fixtures/project/src/scene.cpp', 'src/scene.cpp'].some((patchPath) => bundleText.includes('- Path for patches: `' + patchPath + '`'));
+  assert.ok(hasPatchPath, 'The section of a file gives its path for patches');
+  const sceneSource = await readFile(path.join(folder, 'src', 'scene.cpp'), 'utf8');
+  assert.ok(bundleText.includes('```cpp\n' + sceneSource), 'The Markdown export has the whole source file, unchanged');
   console.log(`Fixture project shown, layout in ${Math.round(info.layoutDurationMs)} ms.`);
 }
 

@@ -25,9 +25,12 @@ import { askChangeReference } from './changesFlow';
 import { readSettings } from './configuration';
 import { listChangedLines } from './gitChanges';
 import { PreciseCallsResult, collectPreciseCalls, methodsToAsk } from './preciseCalls';
+import { comparablePath } from './pathComparison';
 import { logScanReport } from './scanReportLog';
 import { ArchiveLayout, writeSourceArchive } from './sourceArchive';
+import { BundleResult, writeSourceBundle } from './sourceBundleWriter';
 import { chooseSourceColumn } from './sourceColumn';
+import { exportSavedSourceList, exportSourcesOfClasses } from './sourceExportFlow';
 import { StateStore } from './stateStore';
 import { buildWebviewHtml } from './webviewHtml';
 
@@ -324,37 +327,36 @@ export class DiagramPanel {
   }
 
   /**
-   * Asks how to lay out the archive and where to save it, then saves the source files of the
-   * classes in a .zip archive (spec §4.7).
+   * Asks for the format and the place, then saves the source files of the classes: in a .zip
+   * archive, or in Markdown files for a language model (spec §4.7).
    */
-  async exportSources(nodeIds: string[], layout?: ArchiveLayout): Promise<void> {
-    if (nodeIds.length === 0) {
-      void vscode.window.showInformationMessage('classScanner: select the classes whose sources to export first.');
-      return;
-    }
-    const chosenLayout = layout ?? (await askArchiveLayout());
-    if (chosenLayout === undefined) {
-      return;
-    }
-    const defaultFolder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? path.dirname(this.target.folder);
-    const target = await vscode.window.showSaveDialog({
-      defaultUri: vscode.Uri.file(path.join(defaultFolder, `${path.basename(this.target.folder)}-sources.zip`)),
-      filters: { 'Zip archive': ['zip'] },
-    });
-    if (target === undefined) {
-      return;
-    }
-    const fileCount = await this.writeSourceArchive(nodeIds, chosenLayout, target.fsPath);
-    void vscode.window.showInformationMessage(`classScanner: ${fileCount} source files saved to ${target.fsPath}`);
+  async exportSources(nodeIds: string[]): Promise<void> {
+    await exportSourcesOfClasses({ graph: this.scannedGraph(), scannedFolder: this.target.folder }, nodeIds);
   }
 
-  /** Writes the archive without asking anything. Returns the number of files written. */
+  /** Exports again, as Markdown files, a list of files saved by an earlier export (spec §4.7). */
+  async exportSavedSourceList(): Promise<void> {
+    await exportSavedSourceList({ graph: this.scannedGraph(), scannedFolder: this.target.folder });
+  }
+
+  /** Writes the archive without asking anything. Returns the number of files written. Used by the integration tests. */
   async writeSourceArchive(nodeIds: string[], layout: ArchiveLayout, targetPath: string): Promise<number> {
+    const graph = this.scannedGraph();
+    return writeSourceArchive(graph.root, collectSourceFiles(graph, nodeIds), layout, targetPath);
+  }
+
+  /** Writes the Markdown files without asking anything. Used by the integration tests. */
+  async writeSourceBundle(nodeIds: string[], targetPath: string): Promise<BundleResult> {
+    const graph = this.scannedGraph();
+    const exportDate = new Date().toISOString().slice(0, 10);
+    return writeSourceBundle({ root: graph.root, files: collectSourceFiles(graph, nodeIds), graph, targetPath, exportDate });
+  }
+
+  private scannedGraph(): Graph {
     if (this.lastGraph === undefined) {
       throw new Error('The folder has not been scanned yet.');
     }
-    const files = collectSourceFiles(this.lastGraph, nodeIds);
-    return writeSourceArchive(this.lastGraph.root, files, layout, targetPath);
+    return this.lastGraph;
   }
 
   /** Asks the webview to measure frame times while panning (spec §8). Used by the integration tests. */
@@ -544,21 +546,6 @@ export class DiagramPanel {
     }
     void this.webviewPanel.webview.postMessage(message);
   }
-}
-
-async function askArchiveLayout(): Promise<ArchiveLayout | undefined> {
-  const choices: (vscode.QuickPickItem & { layout: ArchiveLayout })[] = [
-    { label: 'Keep the folder tree', description: 'inc/core/engine.h, src/core/engine.cpp', layout: 'tree' },
-    { label: 'Flat', description: 'every file at the root of the archive', layout: 'flat' },
-  ];
-  const choice = await vscode.window.showQuickPick(choices, { title: 'Layout of the .zip archive' });
-  return choice?.layout;
-}
-
-/** A path in a form that compares equal for the same file: Windows paths ignore case. */
-function comparablePath(filePath: string): string {
-  const normalized = path.normalize(filePath);
-  return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
 }
 
 function panelTitle(folder: string): string {

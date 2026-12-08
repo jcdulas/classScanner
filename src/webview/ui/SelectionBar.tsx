@@ -59,7 +59,7 @@ export function SelectionBar({ controller }: SelectionBarProps) {
         onPress={() => store.toggleInterfacePanel()}
       />
       <SchemaButton controller={controller} />
-      <GlassButton icon="archive" label="Sources" title="Save the source files of the selection in a .zip archive" onPress={() => controller.exportSelectionSources()} />
+      <GlassButton icon="archive" label="Sources" title="Export the source files of the selection: a .zip archive, or Markdown files for an LLM" onPress={() => controller.exportSelectionSources()} />
       <GlassButton icon="close" title="Clear the selection (Escape)" onPress={() => store.clearSelection()} />
     </div>
   );

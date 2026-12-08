@@ -96,7 +96,8 @@ function readDiffPath(text: string): string | undefined {
   return unquoted.startsWith('b/') ? unquoted.slice(2) : undefined;
 }
 
-function runGit(folder: string, gitArguments: string[]): Promise<string> {
+/** Runs git in a folder and gives what it wrote. Fails with the message of git, or when git is not installed. */
+export function runGit(folder: string, gitArguments: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile('git', gitArguments, { cwd: folder, maxBuffer: MAX_OUTPUT_BYTES, windowsHide: true }, (error, stdout, stderr) => {
       if (error === null) {
