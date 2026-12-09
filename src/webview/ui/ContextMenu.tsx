@@ -67,11 +67,8 @@ export function ContextMenu({ controller }: ContextMenuProps) {
         { label: `Go to the definition of ${member.name}`, icon: 'code', action: () => controller.openSource(definition.file, definition.line) },
       );
     }
-    items.push(
-      'separator',
-      { label: `Copy schema for an LLM (${classes})`, icon: 'copy', action: () => controller.copySelectionAsSchema() },
-      { label: `Export sources (${classes})…`, icon: 'archive', action: () => controller.exportSelectionSources() },
-    );
+    // The sources of the selection are exported from the selection bar, which is always there with a selection.
+    items.push('separator', { label: `Copy schema for an LLM (${classes})`, icon: 'copy', action: () => controller.copySelectionAsSchema() });
     if (store.hasGroupBoxes) {
       const groupKey = store.groupKeyByNode.get(node.id) ?? '';
       items.push('separator', { label: 'Collapse group', icon: 'collapse', action: () => void store.toggleGroupCollapsed(groupKey) });

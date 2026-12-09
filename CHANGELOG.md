@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.18
+
+- The right-click menu no longer has **Export sources**: the sources of the selection are exported with the **Sources** button of the selection bar, or with **Export Diagram**.
+
 ## 0.1.17
 
 - The Markdown export of sources no longer ends with instructions about the answer (`<answer_instructions>`): it describes the files, and what the model has to do with them is left to your question. The git repository that the paths for patches are relative to is now named in the reading instructions.

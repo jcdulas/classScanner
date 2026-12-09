@@ -76,7 +76,7 @@ Select classes and take them elsewhere:
 | Click an arrow | Open the line that declares the relation: the base class, the attribute, the method or the code that uses the other class, the `#include`, the `friend` declaration |
 | Alt + double-click a card | Cycle its display mode: auto, full, compact |
 | Double-click a group title | Collapse or expand the group |
-| Right-click | Display modes, isolate, extend the isolation by one level of neighbors, remove classes from it, open the header or the source file, go to the member under the pointer, exports, collapse the group |
+| Right-click | Display modes, isolate, extend the isolation by one level of neighbors, remove classes from it, open the header or the source file, go to the member under the pointer, copy the schema for an LLM, collapse the group |
 | Ctrl + F | Search a class, a file, a method or an attribute. A file shows the classes it declares or implements |
 | Ctrl + Z, Ctrl + Y | Undo and redo moves, display modes, collapsed groups, layout changes and the steps of an isolation |
 | Escape | Close the menu, clear the selection, then leave the isolation |
@@ -162,7 +162,7 @@ relations
 
 ### Sources as a .zip
 
-**Sources**, in the selection bar, or **Export sources** in the right-click menu, saves the files of the selected classes in a `.zip` archive, keeping the folder tree or flat. For each class it takes the file that declares it, the files that define its methods, and the files with the same name in the folder that resembles its own the most: `inc/core/engine.h` brings `src/core/engine.cpp` with it, and `include/myproject/engine.h` brings `src/engine.cpp`.
+**Sources**, in the selection bar, saves the files of the selected classes in a `.zip` archive, keeping the folder tree or flat. For each class it takes the file that declares it, the files that define its methods, and the files with the same name in the folder that resembles its own the most: `inc/core/engine.h` brings `src/core/engine.cpp` with it, and `include/myproject/engine.h` brings `src/engine.cpp`.
 
 ### Sources as Markdown for an LLM
 
