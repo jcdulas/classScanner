@@ -4,9 +4,8 @@
 // A bundle has one part per Markdown file. A part is structured with tags, the way Claude
 // reads long documents best. It starts with a description of the files that it holds (how to
 // read it, their tree with their sizes, their classes); then come the documents of these
-// files, each with the complete, unchanged content of a file (sourceBundleFile.ts); it ends
-// with how to answer. These texts around the documents are the frame of the part
-// (sourceBundleIndex.ts). The files that go together, such as a header and its source file,
+// files, each with the complete, unchanged content of a file (sourceBundleFile.ts). The texts
+// around the documents are the frame of the part (sourceBundleIndex.ts). The files that go together, such as a header and its source file,
 // follow each other (sourceBundleOrder.ts). A part never exceeds a size, 250 KB by default, so
 // a bundle has as many parts as it needs. A part describes nothing of the other parts: it can
 // be used alone.

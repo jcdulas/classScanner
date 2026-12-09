@@ -147,16 +147,14 @@ describe('Markdown export of sources', () => {
     ]);
     expect(classesOf(text)).toEqual(['Engine (class): C:/work/project/inc/core/engine.h line 1; methods defined in C:/work/project/src/core/engine.cpp']);
     expect(text).toContain('</classes>\n<documents>\n<document>\n<source>C:/work/project/inc/core/engine.h</source>\n');
-    // How to answer comes last, after the documents: close to the question of the user.
-    expect(text).toContain('</document>\n</documents>\n<answer_instructions>\n- Name a file by its <patch_path>');
-    expect(text.endsWith('</answer_instructions>\n</source_export>\n')).toBe(true);
+    // Nothing follows the documents: the export does not tell the model how to answer.
+    expect(text.endsWith('</document_content>\n</document>\n</documents>\n</source_export>\n')).toBe(true);
+    expect(text).not.toContain('answer');
   });
 
-  it('tells how to answer: paths for patches relative to the git repository, and patches that can be applied', () => {
+  it('gives each file a path for patches, relative to the git repository that it names', () => {
     const withGit = buildSourceBundle(files, { ...OPTIONS, git: GIT })[0];
-    expect(withGit).toContain('The paths for patches are relative to the root of the git repository, C:/work (branch main, commit abc1234).');
-    expect(withGit).toContain('`diff --git a/<patch_path> b/<patch_path>`, `--- a/<patch_path>` and `+++ b/<patch_path>`');
-    expect(withGit).toContain('applied by hand with `git apply --recount --ignore-whitespace`');
+    expect(withGit).toContain('- <patch_path> is the path of the file for git patches. It is relative to the root of the git repository, C:/work (branch main, commit abc1234).');
     const document = [
       '<document>',
       '<source>C:/work/project/main.cpp</source>',
@@ -176,7 +174,7 @@ describe('Markdown export of sources', () => {
     expect(withoutBranch).toContain('C:/work (commit abc1234).');
     // Outside a repository, the paths are relative to the root folder.
     const withoutGit = buildSourceBundle(files, OPTIONS)[0];
-    expect(withoutGit).toContain('No git repository was found: the paths for patches are relative to the root folder of the project, C:/work/project.');
+    expect(withoutGit).toContain('- <patch_path> is the path of the file for git patches. No git repository was found: it is relative to the root folder of the project, C:/work/project.');
     expect(withoutGit).toContain('<patch_path>main.cpp</patch_path>');
   });
 
@@ -280,8 +278,9 @@ describe('Markdown export of sources', () => {
       const extra = sourceFile('src/a_helpers.cpp', body);
       const classes = [{ id: 'A', kind: 'class', file: 'inc/a.h', line: 1, definitionFiles: ['src/a.cpp', 'src/a_helpers.cpp'] }];
       // Room for three files of 1000 bytes, not four.
-      const parts = buildSourceBundle([...pairs, extra], { ...OPTIONS, classes, maxPartBytes });
-      expectUnderMaximumSize(parts, maxPartBytes);
+      const pairPartBytes = 6800;
+      const parts = buildSourceBundle([...pairs, extra], { ...OPTIONS, classes, maxPartBytes: pairPartBytes });
+      expectUnderMaximumSize(parts, pairPartBytes);
       expectRestored(parts, [...pairs, extra]);
       // In the order of the paths, the three headers would fill the first file.
       expect(parts.map((part) => documentPathsOf(part).map((documentPath) => documentPath.slice(ROOT.length + 1)))).toEqual([
@@ -453,11 +452,11 @@ describe('Markdown files and saved lists on disk', () => {
     const targetPath = path.join(folder, 'engine.md');
     await writeSourceBundle({ root, files: ['engine.h'], graph: undefined, targetPath, exportDate: '2026-12-08' });
     const text = await readFile(targetPath, 'utf8');
-    expect(text).toMatch(/The paths for patches are relative to the root of the git repository, [^ ]+[/]repository \(branch main, commit [0-9a-f]+\)\./);
+    expect(text).toMatch(/It is relative to the root of the git repository, [^ ]+[/]repository \(branch main, commit [0-9a-f]+\)\./);
     expect(text).toContain(`commit ${commit})`);
     expect(text).toContain('<patch_path>lib/engine.h</patch_path>');
 
-    // A patch written as the export asks, with the wrong numbers that a model may give: its
+    // A patch that names the file by that path, with the wrong numbers that a model may give: its
     // changes are found by their unchanged lines.
     const patch = [
       'diff --git a/lib/engine.h b/lib/engine.h',

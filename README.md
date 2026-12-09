@@ -169,11 +169,11 @@ relations
 The same **Sources** button also writes these files one after the other in Markdown files, to attach to a question in the web interface of a language model: ask it to analyze the code, or to change it.
 
 - A Markdown file never exceeds 250 KB, so a large selection gives several files: `engine.md`, `engine-2.md`, `engine-3.md`...
-- Each file is structured with tags (`<documents>`, `<document>`, `<source>`, `<document_content>`...), the way Claude reads long documents best: what the file holds and how to read it, the tree of its source files with their sizes and line counts, their classes with the file and line of their declaration, the source files themselves, then how to answer. A Markdown file only describes its own files, so it can be given to a model without the others.
+- Each file is structured with tags (`<documents>`, `<document>`, `<source>`, `<document_content>`...), the way Claude reads long documents best: what the file holds and how to read it, the tree of its source files with their sizes and line counts, their classes with the file and line of their declaration, then the source files themselves. It does not tell the model what to do: that is your question. A Markdown file only describes its own files, so it can be given to a model without the others.
 - Every source file is there in full and unchanged, between its tags. A header and its source file follow each other, in the same Markdown file when it can hold them.
 - Paths are absolute and written with `/`, also on Windows: `C:/work/project/inc/core/engine.h`. Each file also has its path in the git repository, for patches.
 
-The export asks the model to write its changes as git patches. Save a patch of the answer in a file, then apply it from the root of the repository:
+To change the code, ask the model for git patches that name each file by its `<patch_path>`. Save a patch of the answer in a file, then apply it from the root of the repository:
 
 ```sh
 git apply --recount --ignore-whitespace change.patch

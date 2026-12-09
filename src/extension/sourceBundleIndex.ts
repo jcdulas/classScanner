@@ -1,11 +1,10 @@
-// What a part of a source bundle (sourceBundle.ts) has around the documents of its files.
-// Before them, what a language model reads first: what the part is, how to read it, the tree
-// of its files with their sizes, and where their classes are. After them, how to answer: the
-// bundles are made to analyze code and to get git patches.
+// What a part of a source bundle (sourceBundle.ts) has around the documents of its files:
+// before them, what a language model reads first (what the part is, how to read it, the tree
+// of its files with their sizes, where their classes are), and after them the closing tags.
 //
 // The part is structured with tags, as Anthropic recommends for prompts with long documents:
-// the documents first, each in a `<document>` tag, and the instructions about the answer at
-// the end, close to the question that the user writes after the attached files.
+// each document in a `<document>` tag, with its source. It says nothing about the answer: the
+// user asks for what they want in the question that comes with the attached files.
 //
 // A part only describes the files that it holds, so that it can be given to a model alone,
 // without the other parts.
@@ -80,14 +79,14 @@ export function classesOfFiles(graph: Graph, filePaths: string[]): BundleClass[]
 /** Both texts end with a line break. */
 export function renderPartFrame(content: PartContent): PartFrame {
   const start = [BUNDLE_MARKER, '<source_export>', '<description>', ...descriptionLines(content), '</description>'];
-  start.push('<reading_instructions>', ...READING_RULES, '</reading_instructions>');
+  start.push('<reading_instructions>', ...readingRules(content), '</reading_instructions>');
   start.push('<file_tree>', ...fileTreeLines(content), '</file_tree>');
   const classes = classesOfPart(content);
   if (classes.length > 0) {
     start.push('<classes>', ...classes.map((bundleClass) => classLine(bundleClass, content.rootPath)), '</classes>');
   }
   start.push('<documents>', '');
-  const end = ['</documents>', '<answer_instructions>', ...answerRules(content), '</answer_instructions>', '</source_export>', ''];
+  const end = ['</documents>', '</source_export>', ''];
   return { start: start.join('\n'), end: end.join('\n') };
 }
 
@@ -120,42 +119,30 @@ function descriptionLines(content: PartContent): string[] {
   return lines;
 }
 
-const READING_RULES = [
-  '- Each source file is in a <document> tag. <source> is its absolute path, written with / on every system, Windows included. ' +
-    '<patch_path> is its path for git patches. <size> and <encoding> give its size, its encoding and its line endings.',
-  '- <document_content> holds the content of the file, character for character, from the line after the opening tag to the line before the closing tag: ' +
-    'nothing is added, removed, reformatted or escaped. The characters <, > and & are those of the file, not XML entities. ' +
-    'The tag ends with a number (<document_content_2>) when the file itself contains its closing tag.',
-  '- When a <note> says that the content does not end with a line break in the file, the line break before the closing tag is not part of the file.',
-  '- A file too large for one Markdown file is cut into pieces, in parts that follow each other. ' +
-    '<piece> tells which piece a document holds, and its lines in the file. The contents of the pieces put end to end give the file.',
-  '- <file_tree> starts with the root folder of the project. Each file is followed by its size and its number of lines. ' +
-    '<classes> lists the classes that these files declare, each with the line of its declaration.',
-];
-
 /**
- * How the model must name code and write changes. The bundles are used to get git patches
- * that a person applies by hand: what makes a patch apply is said here, once, in each part.
+ * What the tags mean. The part says how to read it, not what to do with it: the user asks for
+ * that in the question that comes with the attached files.
  */
-function answerRules(content: PartContent): string[] {
+function readingRules(content: PartContent): string[] {
   const repository = content.repository;
-  let patchBase = `No git repository was found: the paths for patches are relative to the root folder of the project, ${content.rootPath}.`;
+  // What the paths for patches are relative to: without it, a patch cannot name a file.
+  let patchBase = `No git repository was found: it is relative to the root folder of the project, ${content.rootPath}.`;
   if (repository !== undefined) {
     const branch = repository.branch === undefined ? '' : `branch ${repository.branch}, `;
-    patchBase = `The paths for patches are relative to the root of the git repository, ${repository.rootPath} (${branch}commit ${repository.commit}).`;
+    patchBase = `It is relative to the root of the git repository, ${repository.rootPath} (${branch}commit ${repository.commit}).`;
   }
   return [
-    '- Name a file by its <patch_path>, and a place in it by its class or its function, with a quote of the lines concerned. ' +
-      'The lines of the files are not numbered: do not rely on counting them.',
-    '- Write every change of the code as a git patch in unified diff format, in a `diff` code block. For each file, write the lines ' +
-      '`diff --git a/<patch_path> b/<patch_path>`, `--- a/<patch_path>` and `+++ b/<patch_path>`, with the text of its <patch_path> tag. ' +
-      patchBase,
-    '- In a patch, copy the unchanged lines and the removed lines exactly from <document_content>, with their spaces and their tabs, ' +
-      'and keep three unchanged lines before and after each change. Do not reformat, re-indent or move code that the change does not need.',
-    '- The patch is applied by hand with `git apply --recount --ignore-whitespace`, which finds each change by its unchanged lines: ' +
-      'they matter more than the numbers of the `@@` lines, which can be approximate. ' +
-      'Write the lines of a patch with plain line endings, whatever the line endings of the file.',
-    '- Only change files whose content is given. When a change needs a file that is not given, name that file and what is needed from it instead of guessing its content.',
+    '- Each source file is in a <document> tag. <source> is its absolute path, written with / on every system, Windows included. ' +
+      '<size> and <encoding> give its size, its encoding and its line endings.',
+    `- <patch_path> is the path of the file for git patches. ${patchBase}`,
+    '- <document_content> holds the content of the file, character for character, from the line after the opening tag to the line before the closing tag: ' +
+      'nothing is added, removed, reformatted or escaped. The characters <, > and & are those of the file, not XML entities. ' +
+      'The tag ends with a number (<document_content_2>) when the file itself contains its closing tag.',
+    '- When a <note> says that the content does not end with a line break in the file, the line break before the closing tag is not part of the file.',
+    '- A file too large for one Markdown file is cut into pieces, in parts that follow each other. ' +
+      '<piece> tells which piece a document holds, and its lines in the file. The contents of the pieces put end to end give the file.',
+    '- <file_tree> starts with the root folder of the project. Each file is followed by its size and its number of lines. ' +
+      '<classes> lists the classes that these files declare, each with the line of its declaration.',
   ];
 }
 
