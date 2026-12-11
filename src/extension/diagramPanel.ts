@@ -12,25 +12,29 @@ import { ScanCancelledError, createWorkerParseFunction } from '../scanner/parser
 import { ScanResult, scanFolder } from '../scanner/scanFolder';
 import {
   ChangedFileLines,
+  ClassContext,
   ExportFormat,
   ExportScope,
   FrameStatistics,
   HostToWebviewMessage,
+  SourceExportFormat,
   WebviewToHostMessage,
 } from '../shared/messages';
-import { SavedDiagramState, SchemaDetail } from '../shared/savedState';
+import { IsolationSnapshot, SavedDiagramState, SchemaDetail } from '../shared/savedState';
 import { collectSourceFiles } from '../model/sourceFiles';
 import { Graph } from '../shared/graphModel';
 import { askChangeReference } from './changesFlow';
 import { readSettings } from './configuration';
 import { listChangedLines } from './gitChanges';
+import { chooseSavedIsolation, readMarkdownFiles, saveIsolation } from './isolationFlow';
 import { PreciseCallsResult, collectPreciseCalls, methodsToAsk } from './preciseCalls';
 import { comparablePath } from './pathComparison';
 import { logScanReport } from './scanReportLog';
 import { ArchiveLayout, writeSourceArchive } from './sourceArchive';
-import { BundleResult, writeSourceBundle } from './sourceBundleWriter';
+import { chooseBundleContent } from './sourceBundlePreview';
+import { BundleResult, readBundleSources, writeSourceBundle } from './sourceBundleWriter';
 import { chooseSourceColumn } from './sourceColumn';
-import { exportSavedSourceList, exportSourcesOfClasses } from './sourceExportFlow';
+import { SourceExportContext, describeClassesOfFiles, exportArchiveOfClasses, generateMarkdownOfClasses, generateMarkdownOfSavedList } from './sourceExportFlow';
 import { StateStore } from './stateStore';
 import { buildWebviewHtml } from './webviewHtml';
 
@@ -77,6 +81,7 @@ export class DiagramPanel {
   private pairedFolder: string | undefined;
   private pendingPerformanceMeasure: ((statistics: FrameStatistics[]) => void) | undefined;
   private pendingSelectionRequest: ((nodeIds: string[]) => void) | undefined;
+  private pendingClassContextRequest: ((context: ClassContext) => void) | undefined;
   private rescanTimer: NodeJS.Timeout | undefined;
   private readonly disposables: vscode.Disposable[] = [];
 
@@ -122,6 +127,11 @@ export class DiagramPanel {
 
   get depth(): number {
     return this.target.depth;
+  }
+
+  /** The graph of the last scan, or undefined before the first one ends. */
+  get graph(): Graph | undefined {
+    return this.lastGraph;
   }
 
   /**
@@ -327,16 +337,66 @@ export class DiagramPanel {
   }
 
   /**
-   * Asks for the format and the place, then saves the source files of the classes: in a .zip
-   * archive, or in Markdown files for a language model (spec §4.7).
+   * The schema and the interface of classes, as the diagram writes them with its current
+   * options, for the top of a Markdown export (spec §4.7).
    */
-  async exportSources(nodeIds: string[]): Promise<void> {
-    await exportSourcesOfClasses({ graph: this.scannedGraph(), scannedFolder: this.target.folder }, nodeIds);
+  requestClassContext(nodeIds: string[]): Promise<ClassContext> {
+    return new Promise((resolve) => {
+      this.pendingClassContextRequest = resolve;
+      this.post({ type: 'classContextRequest', nodeIds });
+    });
   }
 
-  /** Exports again, as Markdown files, a list of files saved by an earlier export (spec §4.7). */
+  /**
+   * Exports the source files of the classes, after asking what the export needs: as Markdown
+   * files for a language model, or in a .zip archive (spec §4.7).
+   */
+  async exportSources(nodeIds: string[], format: SourceExportFormat): Promise<void> {
+    if (format === 'markdown') {
+      await generateMarkdownOfClasses(this.sourceExportContext(), nodeIds);
+    } else {
+      await exportArchiveOfClasses(this.sourceExportContext(), nodeIds);
+    }
+  }
+
+  /** Generates Markdown files again from a list of files saved by an earlier export (spec §4.7). */
   async exportSavedSourceList(): Promise<void> {
-    await exportSavedSourceList({ graph: this.scannedGraph(), scannedFolder: this.target.folder });
+    await generateMarkdownOfSavedList(this.sourceExportContext());
+  }
+
+  private sourceExportContext(): SourceExportContext {
+    return { graph: this.scannedGraph(), scannedFolder: this.target.folder, describeClasses: (nodeIds) => this.requestClassContext(nodeIds) };
+  }
+
+  /** Lets the user choose a saved isolation, and sends it to the webview, which shows it (spec §4.6). */
+  private async sendSavedIsolation(): Promise<void> {
+    const isolation = await chooseSavedIsolation(this.target.folder);
+    if (isolation !== undefined) {
+      this.post({ type: 'savedIsolation', isolation });
+    }
+  }
+
+  private async saveIsolation(snapshot: IsolationSnapshot, suggestedName: string): Promise<void> {
+    try {
+      await saveIsolation(this.target.folder, snapshot, suggestedName);
+    } catch (error) {
+      void vscode.window.showErrorMessage(`classScanner: the isolation could not be saved. ${String(error)}`);
+    }
+  }
+
+  /**
+   * Sends to the webview the texts of Markdown files, whose classes it isolates (spec §4.6):
+   * the files dropped on the diagram, or without `uris` those that the user chooses.
+   */
+  private async sendMarkdownFiles(uris: string[] | undefined): Promise<void> {
+    try {
+      const texts = await readMarkdownFiles(uris, vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? this.target.folder);
+      if (texts !== undefined) {
+        this.post({ type: 'markdownFiles', texts });
+      }
+    } catch (error) {
+      void vscode.window.showErrorMessage(`classScanner: the Markdown files could not be read. ${String(error)}`);
+    }
   }
 
   /** Writes the archive without asking anything. Returns the number of files written. Used by the integration tests. */
@@ -345,11 +405,26 @@ export class DiagramPanel {
     return writeSourceArchive(graph.root, collectSourceFiles(graph, nodeIds), layout, targetPath);
   }
 
-  /** Writes the Markdown files without asking anything. Used by the integration tests. */
+  /** Writes the Markdown files, with the schema and the interface of the classes, without asking anything. Used by the integration tests. */
   async writeSourceBundle(nodeIds: string[], targetPath: string): Promise<BundleResult> {
     const graph = this.scannedGraph();
     const exportDate = new Date().toISOString().slice(0, 10);
-    return writeSourceBundle({ root: graph.root, files: collectSourceFiles(graph, nodeIds), graph, targetPath, exportDate });
+    const files = collectSourceFiles(graph, nodeIds);
+    const context = await describeClassesOfFiles(graph, files, (classIds) => this.requestClassContext(classIds));
+    return writeSourceBundle({ root: graph.root, files, graph, targetPath, exportDate, context });
+  }
+
+  /**
+   * Shows the preview of the Markdown export of the classes, and returns the files that were
+   * left checked when it was confirmed. Used by the integration tests.
+   */
+  async previewSourceBundle(nodeIds: string[]): Promise<string[] | undefined> {
+    const graph = this.scannedGraph();
+    const files = collectSourceFiles(graph, nodeIds);
+    const sources = await readBundleSources(graph.root, files, graph);
+    const context = await describeClassesOfFiles(graph, files, (classIds) => this.requestClassContext(classIds));
+    const choice = await chooseBundleContent(sources, { exportDate: new Date().toISOString().slice(0, 10), context });
+    return choice === undefined ? undefined : Array.from(choice.paths);
   }
 
   private scannedGraph(): Graph {
@@ -473,15 +548,28 @@ export class DiagramPanel {
         this.pendingSelectionRequest?.(message.nodeIds);
         this.pendingSelectionRequest = undefined;
         return;
+      case 'classContextResult':
+        this.pendingClassContextRequest?.(message.context);
+        this.pendingClassContextRequest = undefined;
+        return;
       case 'copyToClipboard':
         void vscode.env.clipboard.writeText(message.text).then(() => {
           void vscode.window.showInformationMessage(`classScanner: ${message.description} copied to the clipboard.`);
         });
         return;
       case 'exportSources':
-        this.exportSources(message.nodeIds).catch((error: unknown) => {
+        this.exportSources(message.nodeIds, message.format).catch((error: unknown) => {
           void vscode.window.showErrorMessage(`classScanner: the export failed. ${String(error)}`);
         });
+        return;
+      case 'saveIsolation':
+        void this.saveIsolation(message.snapshot, message.suggestedName);
+        return;
+      case 'loadIsolation':
+        void this.sendSavedIsolation();
+        return;
+      case 'readMarkdownFiles':
+        void this.sendMarkdownFiles(message.uris);
         return;
       case 'requestChanges':
         void this.sendChanges(message.reference);

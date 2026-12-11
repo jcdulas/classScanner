@@ -13,6 +13,7 @@ import {
   DiagramFilters,
   DisplayMode,
   GroupingKind,
+  IsolationSnapshot,
   IsolationState,
   LayoutKind,
   NeighborDirection,
@@ -36,6 +37,7 @@ import {
   extendedIsolation,
   findIsolatedNodeIds,
   findNeighborhood,
+  isolationOfClasses,
   isolationWithClasses,
   passesEntityFilters,
 } from '../model/visibility';
@@ -729,6 +731,11 @@ export class DiagramStore {
     await this.changeIsolation({ nodeId, depth: this.isolationDepth, addedClasses: [], removedIds: [] });
   }
 
+  /** Shows only the selected classes, without their neighbors: the selection becomes an isolation (spec §4.6). */
+  async isolateSelection(): Promise<void> {
+    await this.isolateClasses({ classIds: Array.from(this.selection), removedIds: [] });
+  }
+
   /**
    * Shows one more level of neighbors around the isolated class and around the classes that
    * were added to the isolation. Only this isolation grows: the next one starts again at the
@@ -783,6 +790,68 @@ export class DiagramStore {
     const removedIds = Array.from(new Set([...this.isolation.removedIds, ...ids]));
     this.selection = new Set(Array.from(this.selection).filter((id) => !ids.includes(id)));
     await this.changeIsolation({ ...this.isolation, removedIds }, ['selection']);
+  }
+
+  /**
+   * The isolation in progress as the classes that it shows, with its arrangement: what is saved
+   * to show it again later (spec §4.6). The classes that a filter hides are part of it.
+   */
+  isolationSnapshot(): IsolationSnapshot | undefined {
+    if (this.graph === undefined || this.isolation === null) {
+      return undefined;
+    }
+    const isolated = findIsolatedNodeIds(this.isolation, this.graph.edges, this.neighborRules);
+    // The isolated class comes first, unless it was removed by hand.
+    const rootId = this.isolation.nodeId;
+    const otherIds = Array.from(isolated).filter((id) => id !== rootId);
+    const snapshot: IsolationSnapshot = {
+      classIds: isolated.has(rootId) ? [rootId, ...otherIds] : otherIds,
+      removedIds: [...this.isolation.removedIds],
+    };
+    if (this.isolation.name !== undefined) {
+      snapshot.name = this.isolation.name;
+    }
+    if (this.isolationPositions !== null) {
+      snapshot.arrangement = { layout: this.layout, grouping: this.grouping, positions: Object.fromEntries(this.isolationPositions) };
+    }
+    return snapshot;
+  }
+
+  /**
+   * Shows only the given classes, as an isolation: a saved isolation, or the classes of
+   * Markdown files (spec §4.6). It replaces the isolation in progress, and can be undone.
+   * The classes that the sources no longer have are left out. Returns false when none is left.
+   *
+   * The arrangement of the snapshot is used when it was computed for the current layout and
+   * grouping, and still fits the classes that are shown. Without it, the classes stay at their
+   * place in the whole diagram, as when a class is isolated; when the snapshot had an
+   * arrangement that cannot be used, they are laid out again.
+   */
+  async isolateClasses(snapshot: IsolationSnapshot): Promise<boolean> {
+    const exists = (id: string) => this.nodeById.has(id);
+    const classIds = snapshot.classIds.filter(exists);
+    if (this.graph === undefined || classIds.length === 0) {
+      return false;
+    }
+    this.rememberForUndo();
+    this.isolation = isolationOfClasses(classIds, snapshot.removedIds.filter(exists), snapshot.name);
+    const arrangement = snapshot.arrangement;
+    const savedPositions = arrangement !== undefined && arrangement.layout === this.layout && arrangement.grouping === this.grouping ? arrangement.positions : undefined;
+    this.isolationPositions = savedPositions === undefined ? null : new Map(Object.entries(savedPositions).filter(([id]) => exists(id)));
+    this.recomputeVisibility();
+    const needsLayout =
+      savedPositions === undefined
+        ? // The whole diagram may have no positions either, after a change of layout in the isolation that this one replaces.
+          arrangement !== undefined || !this.hasDiagramPositions
+        : this.isIsolationArrangementOutdated(Object.keys(savedPositions));
+    if (needsLayout) {
+      this.emit(['visibility', 'ui']);
+      await this.computeLayout(true);
+    } else {
+      this.placeCardsWithoutPosition();
+      this.emit(['visibility', 'positions', 'groups', 'ui'], true, true);
+    }
+    return true;
   }
 
   /**
@@ -956,6 +1025,11 @@ export class DiagramStore {
       this.selection = selection;
       this.emit(['selection']);
     }
+  }
+
+  /** Selects every class that is shown: those that the filters and the isolation leave visible. */
+  selectAll(): void {
+    this.select(Array.from(this.visibleNodeIds), 'replace');
   }
 
   clearSelection(): void {

@@ -294,6 +294,47 @@
         rows.find((row) => row.querySelector('.row-label').textContent === parameters.get('text')).click();
         await wait(2500);
       },
+      // Drop a Markdown file of sources on the diagram: its classes are isolated. The file holds the
+      // files of the graph whose path contains `text` (every header by default). With `alt=1` the drop
+      // carries a URI, as a drag from the explorer of VS Code does, and the harness reads the file.
+      dropMarkdown: async () => {
+        const dataTransfer = new DataTransfer();
+        if (parameters.get('alt') === '1') {
+          dataTransfer.setData('text/uri-list', 'file:///c%3A/work/context/context.md');
+        } else {
+          dataTransfer.items.add(new File([markdownOfSources(parameters.get('text') || '.h')], 'context.md', { type: 'text/markdown' }));
+        }
+        window.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
+        await wait(1500);
+      },
+      // Drag a file over the diagram without dropping it: the invitation to drop is shown.
+      dragOver: async () => {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File(['x'], 'context.md', { type: 'text/markdown' }));
+        for (let step = 0; step < 4; step++) {
+          window.dispatchEvent(new DragEvent('dragover', { dataTransfer, bubbles: true, cancelable: true }));
+          await wait(100);
+        }
+        // The screenshot is taken 700 ms after the scenario: the drag goes on until then.
+        const keepDragging = setInterval(() => window.dispatchEvent(new DragEvent('dragover', { dataTransfer, bubbles: true, cancelable: true })), 100);
+        setTimeout(() => clearInterval(keepDragging), 3000);
+      },
+      // Right-click the background at the `x`, `y` point and choose "Load a saved isolation": the harness
+      // answers with the classes whose name contains `text` (the first 4 classes by default), arranged
+      // in a row. With `count=1`, the menu is opened again afterwards, to show what it offers then.
+      loadIsolation: async () => {
+        const host = document.querySelector('.diagram-host');
+        const x = host.clientWidth * Number(parameters.get('x'));
+        const y = host.clientHeight * Number(parameters.get('y'));
+        mouse('contextmenu', x, y, { button: 2 });
+        await wait(200);
+        const item = Array.from(document.querySelectorAll('.context-menu .menu-item')).find((element) => element.textContent.startsWith('Load a saved isolation'));
+        item.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        await wait(1500);
+        if (parameters.get('count') === '1') {
+          mouse('contextmenu', x, y, { button: 2 });
+        }
+      },
       // Right-click in the middle of the diagram.
       menu: async () => {
         const host = document.querySelector('.diagram-host');
@@ -331,6 +372,15 @@
       },
     };
 
+    /** A Markdown file of sources, as classScanner generates them, with the files of the graph whose path contains `text`. */
+    function markdownOfSources(text) {
+      const root = lastGraphMessage.graph.root.replace(/\\/g, '/');
+      const documents = graphFiles
+        .filter((file) => file.includes(text))
+        .map((file) => `<document>\n<source>${root}/${file}</source>\n<document_content>\n// ${file}\n</document_content>\n</document>\n`);
+      return `<!-- classScanner source bundle -->\n<source_export>\n<documents>\n${documents.join('')}</documents>\n</source_export>\n`;
+    }
+
     const sentMessages = [];
     // The `openSource` requests of the webview, as `path:line`, read by the preview script.
     window.previewOpenedSources = [];
@@ -363,6 +413,16 @@
           };
           window.postMessage({ type: 'scanStarted', folder: lastGraphMessage.report.folder, depth: 0 }, '*');
           wait(300).then(() => window.postMessage({ ...lastGraphMessage, graph: scannedGraph }, '*'));
+        } else if (message.type === 'readMarkdownFiles') {
+          // Stands for the host, which reads the Markdown files that the webview cannot read itself.
+          window.postMessage({ type: 'markdownFiles', texts: [markdownOfSources(parameters.get('text') || '.h')] }, '*');
+        } else if (message.type === 'loadIsolation') {
+          // Stands for the list of saved isolations: one isolation, with an arrangement for the default layout.
+          const text = parameters.get('text');
+          const classIds = (text ? graphNodes.filter((node) => node.name.includes(text)) : graphNodes.slice(0, 4)).map((node) => node.id);
+          const positions = Object.fromEntries(classIds.map((id, index) => [id, { x: index * 260, y: 0 }]));
+          const arrangement = { layout: 'grouped', grouping: 'namespace', positions };
+          window.postMessage({ type: 'savedIsolation', isolation: { name: 'rendering', savedAt: '2026-12-11T10:00:00.000Z', classIds, removedIds: [], arrangement } }, '*');
         } else if (message.type === 'openSource') {
           window.previewOpenedSources.push(`${graphFiles[message.file]}:${message.line}`);
         } else if (message.type === 'requestPreciseCalls') {

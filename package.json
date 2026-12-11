@@ -2,7 +2,7 @@
   "name": "class-scanner",
   "displayName": "classScanner: C++ Class Diagrams",
   "description": "Interactive class diagrams of C++ code, smooth beyond 1000 classes. Scan a folder, explore the relations, export for docs or for an LLM.",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "publisher": "jcdulas",
   "license": "BSD-3-Clause",
   "icon": "assets/icon.png",
@@ -64,6 +64,16 @@
         "command": "classScanner.showInDiagram",
         "title": "Show Class in Diagram",
         "category": "classScanner"
+      },
+      {
+        "command": "classScanner.generateMarkdown",
+        "title": "Generate Markdown Files for an LLM",
+        "category": "classScanner"
+      },
+      {
+        "command": "classScanner.regenerateMarkdown",
+        "title": "Regenerate Markdown Files for an LLM",
+        "category": "classScanner"
       }
     ],
     "menus": {
@@ -72,6 +82,15 @@
           "command": "classScanner.scanFolder",
           "when": "explorerResourceIsFolder",
           "group": "navigation@90"
+        },
+        {
+          "command": "classScanner.generateMarkdown",
+          "group": "navigation@91"
+        },
+        {
+          "command": "classScanner.regenerateMarkdown",
+          "when": "explorerResourceIsFolder || resourceExtname == .md",
+          "group": "navigation@92"
         }
       ],
       "editor/context": [
@@ -82,6 +101,14 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "classScanner.generateMarkdown",
+          "when": "false"
+        },
+        {
+          "command": "classScanner.regenerateMarkdown",
+          "when": "false"
+        },
         {
           "command": "classScanner.showInDiagram",
           "when": "classScanner.diagramIsActive"
@@ -180,6 +207,18 @@
           "type": "boolean",
           "default": true,
           "description": "Scan the folder of an open diagram again when one of its C++ files is saved."
+        },
+        "classScanner.markdownMaxFileSizeKB": {
+          "type": "integer",
+          "default": 250,
+          "minimum": 20,
+          "description": "Largest size (in KB of 1000 bytes) of a Markdown file generated for an LLM. An export has as many Markdown files as it needs. Set it to the limit of the tool that receives the files."
+        },
+        "classScanner.markdownTokenBudget": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "description": "Number of tokens that a Markdown export for an LLM should not exceed. The preview of an export compares its estimated size with it. 0 means no budget."
         }
       }
     }

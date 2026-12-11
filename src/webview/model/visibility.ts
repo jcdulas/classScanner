@@ -88,6 +88,25 @@ export function isolationWithClasses(isolation: IsolationState, ids: string[], d
 }
 
 /**
+ * The isolation that shows exactly the given classes, each without its neighbors: the first
+ * class is the isolated one, the others are added to it. Extending it afterwards shows one
+ * more level of neighbors around each of them, as for any isolation.
+ */
+export function isolationOfClasses(classIds: string[], removedIds: string[], name?: string): IsolationState {
+  const addedClasses: AddedClass[] = classIds.slice(1).map((nodeId) => ({ nodeId, depth: 0 }));
+  const isolation: IsolationState = { nodeId: classIds[0], depth: 0, addedClasses, removedIds };
+  if (name !== undefined) {
+    isolation.name = name;
+  }
+  return isolation;
+}
+
+/** True for an isolation that shows chosen classes, not the neighborhood of one class. */
+export function isIsolationOfClasses(isolation: IsolationState): boolean {
+  return isolation.depth === 0 && isolation.addedClasses.length > 0;
+}
+
+/**
  * The "Show" filters of the side panel: entity kinds and forward-declared classes.
  * The layout leaves out the classes they hide, so changing them computes the layout again;
  * the namespace and folder filters only hide cards where they are (spec §4.4).

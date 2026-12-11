@@ -3,6 +3,7 @@
 import { DiagramController } from '../controller';
 import { openTargetsOf } from '../model/openTargets';
 import { Icon, IconName } from './Icon';
+import { levelsLabel } from './labels';
 import { useStore } from './useStore';
 
 interface MenuItem {
@@ -37,11 +38,14 @@ export function ContextMenu({ controller }: ContextMenuProps) {
       { label: 'Follow zoom (auto)', icon: 'auto', action: () => store.setDisplayMode(ids, 'auto') },
       'separator',
       {
-        label: `Isolate neighborhood (${store.isolationDepth} ${store.isolationDepth === 1 ? 'level' : 'levels'})`,
+        label: `Isolate neighborhood (${levelsLabel(store.isolationDepth)})`,
         icon: 'isolate',
         action: () => void store.isolate(node.id),
       },
     );
+    if (ids.length > 1) {
+      items.push({ label: `Isolate the selection (${classes})`, icon: 'isolate', action: () => void store.isolateSelection() });
+    }
     if (store.isolation !== null) {
       // Like the display modes, these two apply to the whole selection.
       const hiddenNeighborCount = store.countHiddenNeighborsInIsolation(ids);
@@ -80,15 +84,32 @@ export function ContextMenu({ controller }: ContextMenuProps) {
   } else {
     items.push({ label: 'Fit to view', icon: 'fit', action: () => controller.fitToView() });
   }
+  // Offered wherever the right-click lands, like the rectangle selection, which starts anywhere.
+  const shownCount = store.visibleNodeIds.size;
+  if (shownCount > 0) {
+    const label = `Select all (${shownCount} ${shownCount === 1 ? 'class' : 'classes'})`;
+    items.push('separator', { label, icon: 'selectAll', action: () => store.selectAll() });
+  }
   if (store.isolation !== null) {
     items.push('separator');
     // Offered wherever the right-click lands, until the isolation shows every class it can reach.
     if (store.canExtendIsolation) {
       // The number of classes that the level adds tells beforehand whether it floods the view.
-      const label = `Extend isolation to ${store.isolation.depth + 1} levels (+${store.countClassesOfNextIsolationLevel()})`;
+      const label = `Extend isolation to ${levelsLabel(store.isolation.depth + 1)} (+${store.countClassesOfNextIsolationLevel()})`;
       items.push({ label, icon: 'plus', action: () => void store.extendIsolation() });
     }
-    items.push({ label: 'Exit isolation', icon: 'close', action: () => void store.clearIsolation() });
+    items.push(
+      { label: 'Save isolation…', icon: 'save', action: () => controller.saveIsolation() },
+      { label: 'Exit isolation', icon: 'close', action: () => void store.clearIsolation() },
+    );
+  }
+  if (node === undefined) {
+    // What starts an isolation without a class to right-click. The menu of a class is long enough without them.
+    items.push(
+      'separator',
+      { label: 'Load a saved isolation…', icon: 'folder', action: () => controller.loadIsolation() },
+      { label: 'Isolate the classes of Markdown files…', icon: 'markdown', action: () => controller.chooseMarkdownFilesToIsolate() },
+    );
   }
 
   // Keeps the menu inside the view when the click is near the right or bottom edge.

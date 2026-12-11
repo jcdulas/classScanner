@@ -104,6 +104,45 @@ async function testFixtureProject(api: ClassScannerApi): Promise<void> {
   assert.ok(hasPatchPath, 'The document of a file gives its path for patches');
   const sceneSource = await readFile(path.join(folder, 'src', 'scene.cpp'), 'utf8');
   assert.ok(bundleText.includes(`<document_content>\n${sceneSource}</document_content>\n`), 'The Markdown export has the whole source file, unchanged');
+
+  // An export made from the diagram starts with what the diagram knows about its classes.
+  assert.ok(bundleText.includes('<class_schema>\n') && bundleText.includes('\n  class Scene'), 'The Markdown export has the schema of its classes');
+  assert.ok(bundleText.includes('<class_interface>\n') && bundleText.includes('used by the rest of the code'), 'The Markdown export has the interface of its classes');
+  assert.ok(bundleText.indexOf('<class_interface>') < bundleText.indexOf('<documents>'), 'The schema and the interface come before the source files');
+
+  // The preview of that export is a list of VS Code with every file checked: Enter confirms it.
+  const preview = api.previewActiveDiagramSourceBundle(['geo::Scene']);
+  await delay(1000);
+  await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+  assert.deepEqual((await preview)?.sort(), ['include/geometry/scene.h', 'src/scene.cpp']);
+
+  // The same export from the explorer, without the diagram: a folder and a file of another folder.
+  // The Markdown file takes the name of its folder, and lists the classes read from the files.
+  const explorerFolder = path.join(OUTPUT_FOLDER, 'explorer-sources');
+  await mkdir(explorerFolder, { recursive: true });
+  const explorerBundle = await api.exportExplorerSourceBundle([path.join(folder, 'src'), path.join(folder, 'include', 'geometry', 'scene.h')], explorerFolder);
+  assert.deepEqual(explorerBundle.partPaths, [path.join(explorerFolder, 'explorer-sources.md')]);
+  assert.equal(explorerBundle.exportedFileCount, 3);
+  const explorerText = await readFile(explorerBundle.partPaths[0], 'utf8');
+  assert.ok(explorerText.includes(sceneClass), 'The export from the explorer lists the classes of its files');
+  assert.ok(explorerText.includes(`<source>${rootPath}/src/renderer.h</source>`), 'A chosen folder gives all its source files');
+  assert.ok(explorerText.includes('from files and folders chosen in the explorer of VS Code'), 'The export says where its files were chosen');
+  assert.ok(!explorerText.includes('<class_schema>'), 'An export from the explorer has no schema: no diagram was asked');
+
+  // Both exports are generated again in place, from their Markdown files alone: a folder, and one Markdown file.
+  await writeFile(explorerBundle.partPaths[0], explorerText.replace('int shapeCount', 'int oldShapeCount'));
+  const regenerated = await api.regenerateSourceBundles([explorerFolder, bundlePath]);
+  assert.deepEqual(regenerated.map((regeneratedExport) => regeneratedExport.firstPartPath).sort(), [explorerBundle.partPaths[0], bundlePath].sort());
+  for (const regeneratedExport of regenerated) {
+    assert.equal(regeneratedExport.failure, undefined);
+    assert.equal(regeneratedExport.lostContext, false);
+    assert.deepEqual(regeneratedExport.missingFiles, []);
+  }
+  const explorerAgain = await readFile(explorerBundle.partPaths[0], 'utf8');
+  assert.equal(explorerAgain, explorerText, 'The export of the explorer is generated again as it was, with the files as they are');
+  // The diagram of these files is open: the schema and the interface are written again.
+  const bundleAgain = await readFile(bundlePath, 'utf8');
+  assert.equal(bundleAgain, bundleText, 'The export of the diagram is generated again with its schema and its interface');
   console.log(`Fixture project shown, layout in ${Math.round(info.layoutDurationMs)} ms.`);
 }
 

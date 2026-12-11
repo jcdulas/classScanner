@@ -11,10 +11,43 @@
 
 import path from 'node:path';
 import { Graph } from '../shared/graphModel';
+import { estimateSourceTokens } from '../shared/tokenEstimate';
 import { FileSection, absolutePathOf, countOf } from './sourceBundleFile';
 
 /** First line of every part. The writer only removes files that start with it. */
 export const BUNDLE_MARKER = '<!-- classScanner source bundle -->';
+
+/**
+ * How the files of a bundle were chosen: from classes selected in a diagram, or as files and
+ * folders in the explorer of VS Code, where any kind of file can be chosen.
+ */
+export type BundleOrigin = 'diagram' | 'explorer';
+
+/** How a part tells its origin, at the end of its description. An export that is generated again is recognized by it. */
+const ORIGIN_PHRASES: Record<BundleOrigin, string> = {
+  diagram: 'from classes selected in a class diagram.',
+  explorer: 'from files and folders chosen in the explorer of VS Code.',
+};
+
+/** The origin that a Markdown file of a bundle tells in its description. */
+export function originOfBundle(markdown: string): BundleOrigin {
+  return markdown.includes(ORIGIN_PHRASES.explorer) ? 'explorer' : 'diagram';
+}
+
+/**
+ * What a diagram tells about the classes of a bundle beside their source files: it is written
+ * at the top of the first part. Each text is left out when it is undefined.
+ */
+export interface BundleContext {
+  /** The schema of the classes for a language model (src/webview/export/llmSchema.ts). */
+  schema?: string;
+  /** How the classes are used by the rest of the code, and what they use of it (src/webview/export/interfaceText.ts). */
+  interfaceText?: string;
+}
+
+/** The tags of the two texts of a `BundleContext`. */
+export const SCHEMA_TAG = 'class_schema';
+export const INTERFACE_TAG = 'class_interface';
 
 /** A class declared in a file of the bundle. */
 export interface BundleClass {
@@ -45,6 +78,7 @@ export interface PartContent {
   repository: BundleRepository | undefined;
   /** For example `2026-12-08`. */
   exportDate: string;
+  origin: BundleOrigin;
   /** 1-based. */
   partNumber: number;
   partCount: number;
@@ -52,6 +86,8 @@ export interface PartContent {
   sections: FileSection[];
   /** The classes of every file of the bundle, by the path of the file that declares them. */
   classesByFile: Map<string, BundleClass[]>;
+  /** What the diagram tells about the classes of the whole bundle; only given to the first part. */
+  context?: BundleContext;
 }
 
 /** The text of a part before the documents of its files, and its text after them. */
@@ -85,6 +121,7 @@ export function renderPartFrame(content: PartContent): PartFrame {
   if (classes.length > 0) {
     start.push('<classes>', ...classes.map((bundleClass) => classLine(bundleClass, content.rootPath)), '</classes>');
   }
+  start.push(...contextLines(content.context));
   start.push('<documents>', '');
   const end = ['</documents>', '</source_export>', ''];
   return { start: start.join('\n'), end: end.join('\n') };
@@ -95,7 +132,7 @@ function descriptionLines(content: PartContent): string[] {
   const pieceCount = content.sections.length - wholeFileCount;
   const held: string[] = [];
   if (wholeFileCount > 0) {
-    held.push(countOf(wholeFileCount, 'C++ source file'));
+    held.push(countOf(wholeFileCount, content.origin === 'diagram' ? 'C++ source file' : 'source file'));
   }
   if (pieceCount > 0) {
     held.push(`${countOf(pieceCount, 'piece')} of ${pieceCount === 1 ? 'a larger file' : 'larger files'}`);
@@ -103,12 +140,12 @@ function descriptionLines(content: PartContent): string[] {
   const byteCount = sum(content.sections.map(byteCountOf));
   const lineCount = sum(content.sections.map(lineCountOf));
   // About one token for four characters, as for the schema (spec §4.7).
-  const tokenCount = Math.round(sum(content.sections.map((section) => (section.piece ?? section.file).text.length)) / 4);
+  const tokenCount = estimateSourceTokens(sum(content.sections.map((section) => (section.piece ?? section.file).text.length)));
   const projectName = path.posix.basename(content.rootPath) || content.rootPath;
   const lines = [
     `Source code that a language model has to analyze and to change: ${held.join(' and ')} of the project ${projectName}, ` +
       `unchanged (${formatSize(byteCount)}, ${countOf(lineCount, 'line')}, about ${tokenCount} tokens). ` +
-      `Exported on ${content.exportDate} by classScanner, a VS Code extension, from classes selected in a class diagram.`,
+      `Exported on ${content.exportDate} by classScanner, a VS Code extension, ${ORIGIN_PHRASES[content.origin]}`,
   ];
   if (content.partCount > 1) {
     lines.push(
@@ -131,7 +168,7 @@ function readingRules(content: PartContent): string[] {
     const branch = repository.branch === undefined ? '' : `branch ${repository.branch}, `;
     patchBase = `It is relative to the root of the git repository, ${repository.rootPath} (${branch}commit ${repository.commit}).`;
   }
-  return [
+  const rules = [
     '- Each source file is in a <document> tag. <source> is its absolute path, written with / on every system, Windows included. ' +
       '<size> and <encoding> give its size, its encoding and its line endings.',
     `- <patch_path> is the path of the file for git patches. ${patchBase}`,
@@ -144,6 +181,37 @@ function readingRules(content: PartContent): string[] {
     '- <file_tree> starts with the root folder of the project. Each file is followed by its size and its number of lines. ' +
       '<classes> lists the classes that these files declare, each with the line of its declaration.',
   ];
+  // The two texts of the diagram are about more than the files of this part: the rules say so.
+  if (content.context?.schema !== undefined) {
+    rules.push(
+      `- <${SCHEMA_TAG}> describes the classes of the whole export in a compact notation, explained at its top: ` +
+        'their bases, their members and their relations, also with classes that are not in the export.',
+    );
+  }
+  if (content.context?.interfaceText !== undefined) {
+    rules.push(
+      `- <${INTERFACE_TAG}> lists what crosses the border of the export: the code of the project outside the export that uses its classes, ` +
+        'and the classes outside the export that it uses, each with its file and line. That code is not in the export.',
+    );
+  }
+  return rules;
+}
+
+/** The two texts of the diagram, each in its tag. Empty without a context. */
+function contextLines(context: BundleContext | undefined): string[] {
+  const lines: string[] = [];
+  if (context?.schema !== undefined) {
+    lines.push(`<${SCHEMA_TAG}>`, withoutLastLineBreak(context.schema), `</${SCHEMA_TAG}>`);
+  }
+  if (context?.interfaceText !== undefined) {
+    lines.push(`<${INTERFACE_TAG}>`, withoutLastLineBreak(context.interfaceText), `</${INTERFACE_TAG}>`);
+  }
+  return lines;
+}
+
+/** The lines of a frame are joined with line breaks: a text that ends with one would leave an empty line. */
+function withoutLastLineBreak(text: string): string {
+  return text.replace(/\n+$/, '');
 }
 
 /** The size, in the file, of what a section holds: the file or one piece of it. */

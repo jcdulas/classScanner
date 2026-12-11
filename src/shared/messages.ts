@@ -4,7 +4,7 @@
 // the receiver narrow a message to its exact shape with a switch statement.
 
 import { Graph, RelationKind, ScanReport } from './graphModel';
-import { SavedDiagramState, SchemaDetail } from './savedState';
+import { IsolationSnapshot, SavedDiagramState, SavedIsolation, SchemaDetail } from './savedState';
 
 /** Written into the webview page by the extension host, read by the webview at startup. */
 export interface WebviewBootConfig {
@@ -23,6 +23,24 @@ export type ExportFormat = 'png' | 'svg' | 'schema';
 
 /** `view`: what is visible on screen. `diagram`: the whole diagram. `selection`: the selected classes. */
 export type ExportScope = 'view' | 'diagram' | 'selection';
+
+/**
+ * The two exports of the source files of classes (spec §4.7): Markdown files for a language
+ * model, or a .zip archive.
+ */
+export type SourceExportFormat = 'markdown' | 'zip';
+
+/**
+ * What the diagram tells about classes beside their source files, to put it at the top of a
+ * Markdown export (spec §4.7). Both texts are those of the diagram: the schema of the "LLM
+ * schema" button, with its options, and the interface that its panel copies.
+ */
+export interface ClassContext {
+  /** The schema of the classes for a language model. */
+  schema: string;
+  /** How the classes are used by the rest of the code, and what they use of it. */
+  interfaceText: string;
+}
 
 /** Lines of a file, both included and 1-based. */
 export interface LineRange {
@@ -88,6 +106,8 @@ export type HostToWebviewMessage =
   /** `schemaDetail` is only used by the `schema` format; without it the webview uses its own setting. */
   | { type: 'exportRequest'; format: ExportFormat; scope: ExportScope; scale: number; schemaDetail?: SchemaDetail }
   | { type: 'selectionRequest' }
+  /** Asks for the schema and the interface of these classes; answered by `classContextResult`. */
+  | { type: 'classContextRequest'; nodeIds: string[] }
   | { type: 'measurePerformance' }
   /** Shows the class that a line of a file belongs to: the class under the cursor of the editor (spec §4.6). */
   | { type: 'revealSource'; file: number; line: number }
@@ -100,7 +120,11 @@ export type HostToWebviewMessage =
    * `classIds` only has the classes that were asked about entirely.
    */
   | { type: 'preciseCalls'; classIds: string[]; calls: PreciseCall[]; askedMethodCount: number; unansweredMethodCount: number; wasCancelled: boolean }
-  | { type: 'preciseCallsFailed'; message: string };
+  | { type: 'preciseCallsFailed'; message: string }
+  /** Answer to `loadIsolation`: the saved isolation that the user chose (spec §4.6). */
+  | { type: 'savedIsolation'; isolation: SavedIsolation }
+  /** Answer to `readMarkdownFiles`: the texts of the Markdown files, whose classes the webview isolates. */
+  | { type: 'markdownFiles'; texts: string[] };
 
 export type WebviewToHostMessage =
   | { type: 'ready' }
@@ -114,10 +138,20 @@ export type WebviewToHostMessage =
   /** PNG data is base64-encoded; SVG and schema data are text. */
   | { type: 'exportResult'; format: ExportFormat; data: string }
   | { type: 'selectionResult'; nodeIds: string[] }
+  | { type: 'classContextResult'; context: ClassContext }
   /** `description` says what was copied, for the confirmation message. */
   | { type: 'copyToClipboard'; text: string; description: string }
-  /** Asks the host to export the source files of these classes: a .zip archive, or Markdown files for a language model. */
-  | { type: 'exportSources'; nodeIds: string[] }
+  /** Asks the host to export the source files of these classes: as Markdown files for a language model, or as a .zip archive. */
+  | { type: 'exportSources'; nodeIds: string[]; format: SourceExportFormat }
+  /** Asks the host to save the isolation in progress; the host asks the user for its name (spec §4.6). */
+  | { type: 'saveIsolation'; snapshot: IsolationSnapshot; suggestedName: string }
+  /** Asks the host to let the user choose a saved isolation. */
+  | { type: 'loadIsolation' }
+  /**
+   * Asks the host for the texts of Markdown files, to isolate their classes (spec §4.6): the
+   * files dropped on the diagram, given as URIs, or without `uris` the files that the user chooses.
+   */
+  | { type: 'readMarkdownFiles'; uris?: string[] }
   /**
    * Asks for the lines that changed since a git reference (spec §4.9). Without `reference`,
    * the host asks the user to choose one.

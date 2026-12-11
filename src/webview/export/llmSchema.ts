@@ -23,6 +23,7 @@
 //   relations
 //     geo::Polygon *-- geo::Point [*]
 
+import { estimateSchemaTokens } from '../../shared/tokenEstimate';
 import { ClassNode, Edge, Graph, Member, MemberFlags, RelationKind, Visibility } from '../../shared/graphModel';
 import { SchemaDetail, SchemaMemberLevel } from '../../shared/savedState';
 
@@ -103,11 +104,11 @@ export function buildLlmSchema(graph: Graph, nodeIds: string[], options: SchemaO
 }
 
 /**
- * A rough number of tokens of a text for a language model: about one token for four
- * characters of code. It is an estimate to compare options, not an exact count.
+ * A rough number of tokens of a schema for a language model (src/shared/tokenEstimate.ts).
+ * It is an estimate to compare options, not an exact count.
  */
 export function estimateTokenCount(text: string): number {
-  return Math.round(text.length / 4);
+  return estimateSchemaTokens(text.length);
 }
 
 function legendLines(memberLevel: SchemaMemberLevel): string[] {

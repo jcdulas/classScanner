@@ -357,6 +357,104 @@ describe('store actions', () => {
     expect(withoutClass.visibleNodeIds.size).toBe(4);
   });
 
+  it('selects every class that is shown', async () => {
+    const store = await loadedStore();
+    store.selectAll();
+    expect(store.selection.size).toBe(5);
+    await store.isolate('a::Left');
+    store.selectAll();
+    expect(Array.from(store.selection).sort()).toEqual(['a::Base', 'a::Left']);
+  });
+
+  it('isolates chosen classes in place, and extends the isolation around each of them', async () => {
+    const store = await loadedStore();
+    const diagramPositions = new Map(store.positions);
+    expect(await store.isolateClasses({ classIds: ['a::Left', 'b::Other', 'gone::Class'], removedIds: [] })).toBe(true);
+    expect(Array.from(store.visibleNodeIds).sort()).toEqual(['a::Left', 'b::Other']);
+    expect(store.positions.get('b::Other')).toEqual(diagramPositions.get('b::Other'));
+    await store.extendIsolation();
+    // Only inheritance is active: Left reaches Base, Other reaches nothing.
+    expect(Array.from(store.visibleNodeIds).sort()).toEqual(['a::Base', 'a::Left', 'b::Other']);
+    // One step for "undo" per change, back to the whole diagram.
+    store.undo();
+    store.undo();
+    expect(store.isolation).toBeNull();
+    expect(store.visibleNodeIds.size).toBe(5);
+    expect(await store.isolateClasses({ classIds: ['gone::Class'], removedIds: [] })).toBe(false);
+    expect(store.isolation).toBeNull();
+  });
+
+  it('isolates the selection, and keeps the name of an isolation that was loaded', async () => {
+    const store = await loadedStore();
+    store.select(['a::Left', 'b::Part'], 'replace');
+    await store.isolateSelection();
+    expect(Array.from(store.visibleNodeIds).sort()).toEqual(['a::Left', 'b::Part']);
+    expect(store.isolationSnapshot()?.name).toBeUndefined();
+
+    // A loaded isolation is known by its name, also after it is extended and saved again.
+    await store.isolateClasses({ classIds: ['a::Left'], removedIds: [], name: 'rendering' });
+    await store.extendIsolation();
+    expect(store.isolation?.name).toBe('rendering');
+    expect(store.isolationSnapshot()).toMatchObject({ name: 'rendering', classIds: ['a::Left', 'a::Base'] });
+    // Isolating a class starts another isolation, without that name.
+    await store.isolate('a::Right');
+    expect(store.isolation?.name).toBeUndefined();
+  });
+
+  it('takes a snapshot of an isolation, and shows the same classes at the same places from it', async () => {
+    const store = await loadedStore();
+    expect(store.isolationSnapshot()).toBeUndefined();
+    await store.isolate('a::Left');
+    await store.addToIsolation(['b::Other']);
+    // Without an arrangement of its own, the snapshot has none.
+    expect(store.isolationSnapshot()).toEqual({ classIds: ['a::Left', 'a::Base', 'b::Other'], removedIds: [] });
+    await store.removeFromIsolation(['a::Base']);
+    await store.recomputeLayout();
+    const snapshot = JSON.parse(JSON.stringify(store.isolationSnapshot()));
+    expect(snapshot.classIds).toEqual(['a::Left', 'b::Other']);
+    expect(snapshot.removedIds).toEqual(['a::Base']);
+    expect(Object.keys(snapshot.arrangement.positions).sort()).toEqual(['a::Left', 'b::Other']);
+    const arrangedPositions = new Map(store.positions);
+
+    // Later, with other relations switched on: the same classes, whatever their neighbors are by now.
+    await store.clearIsolation();
+    store.toggleRelation('compose');
+    expect(await store.isolateClasses(snapshot)).toBe(true);
+    expect(Array.from(store.visibleNodeIds).sort()).toEqual(['a::Left', 'b::Other']);
+    expect(store.positions).toEqual(arrangedPositions);
+    // The removed class stays out when the isolation is extended, and the diagram keeps its own positions.
+    await store.extendIsolation();
+    expect(store.visibleNodeIds.has('a::Base')).toBe(false);
+    expect(store.visibleNodeIds.has('b::Part')).toBe(true);
+    await store.clearIsolation();
+    expect(store.positions.size).toBe(5);
+    expectNoOverlap(store);
+  });
+
+  it('lays out a saved isolation again when its arrangement was made for another layout, or for other classes', async () => {
+    const store = await loadedStore();
+    await store.isolate('a::Left');
+    await store.recomputeLayout();
+    const snapshot = JSON.parse(JSON.stringify(store.isolationSnapshot()));
+    await store.clearIsolation();
+
+    await store.setLayout('hierarchy');
+    expect(await store.isolateClasses(snapshot)).toBe(true);
+    expect(Array.from(store.visibleNodeIds).sort()).toEqual(['a::Base', 'a::Left']);
+    // The classes are next to each other in the new layout, not at their place in the whole diagram.
+    expect(store.toSavedState().isolationPositions).toBeDefined();
+    expect(store.positions.size).toBe(2);
+    expectNoOverlap(store);
+
+    // A class of the snapshot that the sources no longer have leaves a hole: laid out again too.
+    await store.clearIsolation();
+    await store.setLayout('grouped');
+    const withGoneClass = { ...snapshot, classIds: [...snapshot.classIds, 'gone::Class'], arrangement: { ...snapshot.arrangement, positions: { ...snapshot.arrangement.positions, 'gone::Class': { x: 5000, y: 5000 } } } };
+    expect(await store.isolateClasses(withGoneClass)).toBe(true);
+    expect(store.positions.size).toBe(2);
+    expect(store.positions.has('gone::Class')).toBe(false);
+  });
+
   it('keeps the isolation, its arrangement and the view when a scan finds the same classes', async () => {
     const store = await loadedStore();
     await store.isolate('a::Left');

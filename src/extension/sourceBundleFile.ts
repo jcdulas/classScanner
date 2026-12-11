@@ -50,8 +50,7 @@ const MINIMUM_PIECE_BYTES = 16;
 
 export function describeFile(file: BundleSourceFile, paths: FilePaths): DescribedFile {
   const bytes = Buffer.from(file.bytes.buffer, file.bytes.byteOffset, file.bytes.byteLength);
-  const encoding = isUtf8(bytes) ? 'UTF-8' : 'ISO-8859-1';
-  const text = bytes.toString(encoding === 'UTF-8' ? 'utf8' : 'latin1');
+  const { text, encoding } = decodeFile(file);
   const lineBreakCount = countOccurrences(text, '\n');
   const endsInsideLine = text !== '' && !text.endsWith('\n');
   return {
@@ -64,6 +63,18 @@ export function describeFile(file: BundleSourceFile, paths: FilePaths): Describe
     lineCount: lineBreakCount + (endsInsideLine ? 1 : 0),
     lineEndings: describeLineEndings(lineBreakCount, countOccurrences(text, '\r\n')),
   };
+}
+
+/** The number of characters of a file as a bundle writes it, for an estimate of its size in tokens. */
+export function characterCountOf(file: BundleSourceFile): number {
+  return decodeFile(file).text.length;
+}
+
+/** The text of a file: UTF-8 when its bytes are valid UTF-8, else ISO-8859-1, which loses no byte. */
+function decodeFile(file: BundleSourceFile): { text: string; encoding: 'UTF-8' | 'ISO-8859-1' } {
+  const bytes = Buffer.from(file.bytes.buffer, file.bytes.byteOffset, file.bytes.byteLength);
+  const encoding = isUtf8(bytes) ? 'UTF-8' : 'ISO-8859-1';
+  return { text: bytes.toString(encoding === 'UTF-8' ? 'utf8' : 'latin1'), encoding };
 }
 
 /**

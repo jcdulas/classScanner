@@ -51,6 +51,9 @@ export function SelectionBar({ controller }: SelectionBarProps) {
           ))}
         </>
       )}
+      {single === undefined && (
+        <GlassButton icon="isolate" label="Isolate" title="Show only the selected classes, without their neighbors" onPress={() => void store.isolateSelection()} />
+      )}
       <GlassButton
         icon="interface"
         label="Interface"
@@ -59,7 +62,18 @@ export function SelectionBar({ controller }: SelectionBarProps) {
         onPress={() => store.toggleInterfacePanel()}
       />
       <SchemaButton controller={controller} />
-      <GlassButton icon="archive" label="Sources" title="Export the source files of the selection: a .zip archive, or Markdown files for an LLM" onPress={() => controller.exportSelectionSources()} />
+      <GlassButton
+        icon="markdown"
+        label="Markdown"
+        title="Generate Markdown files for an LLM from the sources and headers of the selection"
+        onPress={() => controller.exportSelectionSources('markdown')}
+      />
+      <GlassButton
+        icon="archive"
+        label="Zip"
+        title="Export the sources and headers of the selection as a .zip archive"
+        onPress={() => controller.exportSelectionSources('zip')}
+      />
       <GlassButton icon="close" title="Clear the selection (Escape)" onPress={() => store.clearSelection()} />
     </div>
   );

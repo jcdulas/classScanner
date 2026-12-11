@@ -8,41 +8,52 @@ import { ExportFormat, ExportScope } from '../shared/messages';
 import { SchemaDetail, SchemaMemberLevel } from '../shared/savedState';
 import { DiagramPanel } from './diagramPanel';
 
-/**
- * `sources` and `savedSources` are the exports of source files, which the host builds itself
- * (sourceExportFlow.ts): those of the selected classes, and those of a list saved by an earlier export.
- */
+/** An entry of the list of exports. A separator, which only titles a group of entries, has nothing to run. */
 interface ExportChoice extends vscode.QuickPickItem {
-  format: ExportFormat | 'sources' | 'savedSources';
-  scope: ExportScope;
+  run?: (panel: DiagramPanel) => Promise<void>;
 }
 
+/**
+ * The exports, in groups, each entry named after what it produces. The exports of source files
+ * are built by the host itself (sourceExportFlow.ts); the others by the webview.
+ */
 const EXPORT_CHOICES: ExportChoice[] = [
-  { label: 'PNG: current view', format: 'png', scope: 'view' },
-  { label: 'PNG: whole diagram', format: 'png', scope: 'diagram' },
-  { label: 'SVG: whole diagram', description: 'Selectable text', format: 'svg', scope: 'diagram' },
-  { label: 'SVG: selected classes', description: 'Selectable text', format: 'svg', scope: 'selection' },
-  { label: 'Schema for an LLM: selected classes', description: 'Compact text', format: 'schema', scope: 'selection' },
-  { label: 'Schema for an LLM: visible classes', description: 'Compact text', format: 'schema', scope: 'diagram' },
-  { label: 'Sources of the selected classes', description: 'A .zip archive, or Markdown for an LLM', format: 'sources', scope: 'selection' },
-  { label: 'Sources as Markdown: a saved list of files', description: 'The files of an earlier export, as they are now', format: 'savedSources', scope: 'selection' },
+  separator('Markdown for an LLM'),
+  {
+    label: 'Generate Markdown files from the selected classes',
+    description: 'Their sources and headers, in full',
+    run: async (panel) => panel.exportSources(await panel.requestSelection(), 'markdown'),
+  },
+  {
+    label: 'Generate Markdown files from a saved list of files',
+    description: 'The files of an earlier generation, as they are now',
+    run: (panel) => panel.exportSavedSourceList(),
+  },
+  separator('Archive'),
+  {
+    label: 'Export the sources and headers of the selected classes as a .zip',
+    run: async (panel) => panel.exportSources(await panel.requestSelection(), 'zip'),
+  },
+  separator('Schema for an LLM'),
+  { label: 'Schema of the selected classes', description: 'Compact text', run: (panel) => exportSchema(panel, 'selection') },
+  { label: 'Schema of the visible classes', description: 'Compact text', run: (panel) => exportSchema(panel, 'diagram') },
+  separator('Image'),
+  { label: 'PNG: current view', run: (panel) => exportImage(panel, 'png', 'view') },
+  { label: 'PNG: whole diagram', run: (panel) => exportImage(panel, 'png', 'diagram') },
+  { label: 'SVG: whole diagram', description: 'Selectable text', run: (panel) => exportImage(panel, 'svg', 'diagram') },
+  { label: 'SVG: selected classes', description: 'Selectable text', run: (panel) => exportImage(panel, 'svg', 'selection') },
 ];
+
+function separator(label: string): ExportChoice {
+  return { label, kind: vscode.QuickPickItemKind.Separator };
+}
 
 const SCALE_CHOICES = ['1', '2', '4'];
 
 export async function runExportFlow(panel: DiagramPanel): Promise<void> {
   const choice = await vscode.window.showQuickPick(EXPORT_CHOICES, { title: 'Export Diagram' });
-  if (choice === undefined) {
-    return;
-  }
-  if (choice.format === 'sources') {
-    await panel.exportSources(await panel.requestSelection());
-  } else if (choice.format === 'savedSources') {
-    await panel.exportSavedSourceList();
-  } else if (choice.format === 'schema') {
-    await exportSchema(panel, choice.scope);
-  } else {
-    await exportImage(panel, choice.format, choice.scope);
+  if (choice?.run !== undefined) {
+    await choice.run(panel);
   }
 }
 

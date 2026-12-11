@@ -12,7 +12,14 @@ export interface ExtensionSettings {
   maxMembersInAutoMode: number;
   structuralRelations: RelationKind[];
   rescanOnSave: boolean;
+  /** Largest size of a Markdown file of an export of sources, in KB of 1000 bytes (spec §4.7). */
+  markdownMaxFileSizeKB: number;
+  /** Number of tokens that a Markdown export should not exceed; 0 for no budget. */
+  markdownTokenBudget: number;
 }
+
+/** A Markdown file smaller than this could not hold what it says about its files and a useful piece of a file. */
+const MINIMUM_MARKDOWN_FILE_SIZE_KB = 20;
 
 export function readSettings(): ExtensionSettings {
   const configuration = vscode.workspace.getConfiguration('classScanner');
@@ -28,5 +35,7 @@ export function readSettings(): ExtensionSettings {
     maxMembersInAutoMode: Math.max(1, configuration.get<number>('maxMembersInAutoMode', 12)),
     structuralRelations,
     rescanOnSave: configuration.get<boolean>('rescanOnSave', true),
+    markdownMaxFileSizeKB: Math.max(MINIMUM_MARKDOWN_FILE_SIZE_KB, configuration.get<number>('markdownMaxFileSizeKB', 250)),
+    markdownTokenBudget: Math.max(0, configuration.get<number>('markdownTokenBudget', 0)),
   };
 }

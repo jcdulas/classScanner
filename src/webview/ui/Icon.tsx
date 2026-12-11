@@ -28,6 +28,12 @@ const ICON_PATHS = {
   header: 'M7 5v14 M17 5v14 M7 12h10',
   copy: 'M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1z M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
   archive: 'M4 4h16v4H4z M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8 M10 12h4',
+  // The mark of Markdown: an M and an arrow that points down, in a frame.
+  markdown: 'M3 6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z M6.5 15V9l2.5 3 2.5-3v6 M17 9v6 M14.5 12.5L17 15l2.5-2.5',
+  save: 'M5 4h11l4 4v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z M8 4v5h7V4 M8 20v-6h8v6',
+  folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+  // A selection rectangle with a check.
+  selectAll: 'M4 4h16v16H4z M8 12.5l3 3 5-6',
   auto: 'M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9z',
   compact: 'M4 9h16v6H4z',
   full: 'M4 4h16v16H4z M4 9h16 M8 13h8 M8 16.5h6',

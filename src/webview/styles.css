@@ -984,6 +984,30 @@ body {
 }
 
 .busy-indicator,
+/* Shown while files are dragged over the diagram. It lets the drag through: the drop goes to the window. */
+.drop-invitation {
+  position: absolute;
+  z-index: 40;
+  inset: var(--gap);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  pointer-events: none;
+}
+
+.drop-message {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 80%;
+  padding: 12px 20px;
+  border-radius: var(--radius-panel);
+  font-weight: 600;
+}
+
 .banner {
   position: absolute;
   z-index: 19;
@@ -1044,6 +1068,14 @@ body {
   }
 }
 
+/* The selection bar of a single class has ten controls: with their labels it is 1070 px wide. */
+@media (max-width: 1100px) {
+  .selection-bar .glass-button span,
+  .selection-bar .segment span {
+    display: none;
+  }
+}
+
 @media (max-width: 860px) {
   .top-bar .glass-button:not(.icon-only) > span:not(.caption) {
     display: none;
@@ -1059,11 +1091,6 @@ body {
 
   .key-hint,
   .status-muted {
-    display: none;
-  }
-
-  .selection-bar .glass-button span,
-  .selection-bar .segment span {
     display: none;
   }
 }

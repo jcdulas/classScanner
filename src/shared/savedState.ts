@@ -66,12 +66,45 @@ export interface IsolationState {
   addedClasses: AddedClass[];
   /** The classes that the user took out of the isolation: they stay hidden when it is extended. */
   removedIds: string[];
+  /** The name of the saved isolation that this one was loaded from, to show it in place of a number of classes. */
+  name?: string;
 }
 
 /** A class added to an isolation, with its own number of levels of neighbors: 0 when it comes alone. */
 export interface AddedClass {
   nodeId: string;
   depth: number;
+}
+
+/**
+ * The classes that an isolation shows, written without its levels of neighbors, so that the
+ * same classes are shown again whatever relations are switched on by then (spec §4.6). It is
+ * what a saved isolation keeps, and what isolating the classes of Markdown files gives.
+ */
+export interface IsolationSnapshot {
+  /** Qualified names of the classes of the isolation, the isolated class first. */
+  classIds: string[];
+  /** The classes that the user took out of the isolation. */
+  removedIds: string[];
+  /** The name that the isolation was saved under, when it was. */
+  name?: string;
+  /** The places of the classes, when a layout was computed for the isolation alone (spec §4.4). */
+  arrangement?: IsolationArrangement;
+}
+
+/** Positions only fit the layout and the grouping that they were computed for. */
+export interface IsolationArrangement {
+  layout: LayoutKind;
+  grouping: GroupingKind;
+  /** Top-left corner of each card, indexed by qualified class name. */
+  positions: Record<string, Point>;
+}
+
+/** An isolation that the user saved under a name, to show it again later (spec §6). */
+export interface SavedIsolation extends IsolationSnapshot {
+  name: string;
+  /** Date and time of the save, in ISO 8601. */
+  savedAt: string;
 }
 
 export interface SavedDiagramState {

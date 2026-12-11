@@ -54,7 +54,7 @@ Select classes and take them elsewhere:
 - **A compact schema for an LLM**, ready to paste into a prompt.
 - **Their interface with the rest of the code**, as a list or as text.
 - **A `.zip` of their source files**, headers and `.cpp` together.
-- **Their source files as Markdown for an LLM**: every file in full, in `.md` files of 250 KB at most, structured with tags, each with the tree of its files and their classes.
+- **Their source files as Markdown for an LLM**: every file in full, in `.md` files of 250 KB at most, structured with tags, each with the tree of its files and their classes. A preview gives the size of the export in tokens and lets you leave files out. The same export is in the right-click menu of the explorer, for files and folders.
 
 ![The selection bar, light theme](docs/images/selection.png)
 
@@ -76,7 +76,9 @@ Select classes and take them elsewhere:
 | Click an arrow | Open the line that declares the relation: the base class, the attribute, the method or the code that uses the other class, the `#include`, the `friend` declaration |
 | Alt + double-click a card | Cycle its display mode: auto, full, compact |
 | Double-click a group title | Collapse or expand the group |
-| Right-click | Display modes, isolate, extend the isolation by one level of neighbors, remove classes from it, open the header or the source file, go to the member under the pointer, copy the schema for an LLM, collapse the group |
+| Right-click | Display modes, isolate a class with its neighbors or the selected classes alone, extend the isolation by one level of neighbors, remove classes from it, save the isolation, open the header or the source file, go to the member under the pointer, copy the schema for an LLM, collapse the group, select all the classes that are shown. On the background: load a saved isolation, isolate the classes of Markdown files |
+| Ctrl + A | Select all the classes that are shown |
+| Shift + drop Markdown files on the diagram | Isolate the classes of the source files that these Markdown files hold |
 | Ctrl + F | Search a class, a file, a method or an attribute. A file shows the classes it declares or implements |
 | Ctrl + Z, Ctrl + Y | Undo and redo moves, display modes, collapsed groups, layout changes and the steps of an isolation |
 | Escape | Close the menu, clear the selection, then leave the isolation |
@@ -106,6 +108,12 @@ Isolating a class also hides the other cards without moving any. To bring the is
 The search also finds the classes outside the isolation: choosing one adds it to the isolation, as does **Show Class in Diagram** from the editor. To take a class out, right-click it and choose **Remove from isolation**. **Show neighbors**, in the same menu, shows the neighbors of that class only, and both it and **Extend isolation** say how many classes they add.
 
 In the side panel, **Follows** chooses which neighbors an isolation and Ctrl + click follow: both directions, only what a class uses (what it depends on), or only what uses it (what a change can reach). Every step of an isolation can be undone with Ctrl + Z, and a diagram closed while a class is isolated opens the same way.
+
+With several classes selected, **Isolate** in the selection bar, or **Isolate the selection** in the right-click menu, shows these classes alone, without their neighbors.
+
+To find an isolation again later, right-click the diagram and choose **Save isolation…**, then give it a name. **Load a saved isolation…**, in the right-click menu of the background, shows it again: the same classes, at the same places when the isolation had been laid out, whatever relations are switched on by then. The status then shows its name, and saving it again under that name updates it. In the list, the two buttons at the end of a line rename an isolation and delete it. The last 10 isolations of each scanned folder are kept in `~/.classscanner/`.
+
+The Markdown files that classScanner generates for an LLM (see below) can be shown in the diagram: drop one or several of them on the diagram while holding Shift (without Shift, VS Code opens the file), or right-click the background and choose **Isolate the classes of Markdown files…**. Only the classes that their source files declare or implement stay visible, so you see what a context holds before you extend it. Markdown files generated from another copy of the project work too: their files are then recognized by their path in the repository.
 
 While a diagram is open, saving a C++ file covered by the scan updates the diagram and keeps its arrangement. The scan depth and exclusion patterns apply to saves in both the selected folder and its paired folder. The depth is requested the first time you scan a folder. Click **Depth** in the status bar to change it.
 
@@ -160,15 +168,23 @@ relations
   geo::Polygon *-- geo::Point [*]
 ```
 
-### Sources as a .zip
+### Markdown files for an LLM
 
-**Sources**, in the selection bar, saves the files of the selected classes in a `.zip` archive, keeping the folder tree or flat. For each class it takes the file that declares it, the files that define its methods, and the files with the same name in the folder that resembles its own the most: `inc/core/engine.h` brings `src/core/engine.cpp` with it, and `include/myproject/engine.h` brings `src/engine.cpp`.
+**Markdown**, in the selection bar, writes the sources and headers of the selected classes one after the other in Markdown files, to attach to a question in the web interface of a language model: ask it to analyze the code, or to change it. In the **Export** list it is **Generate Markdown files from the selected classes**. For each class it takes the file that declares it, the files that define its methods, and the files with the same name in the folder that resembles its own the most: `inc/core/engine.h` brings `src/core/engine.cpp` with it, and `include/myproject/engine.h` brings `src/engine.cpp`.
 
-### Sources as Markdown for an LLM
+1. A list shows the files, all checked, each with its size and an estimate in tokens. Its title gives the totals of the export: `12 of 14 files, 143 KB, about 35,700 tokens, in 1 Markdown file`. Uncheck the files to leave out: the totals follow. Press Enter to go on.
+   - The two buttons above the list keep the **headers only** (they uncheck the `.cpp` files, the usual way to make a context lighter) and **sort the files by size**.
+   - Above the files, two entries add what the diagram knows about these classes: their **schema**, as the **LLM schema** button writes it, and their **interface with the rest of the code**: who uses them and what they use, outside the files that the model sees. They go at the top of the first Markdown file. Each shows its size: on a project with many relations they can be large, so uncheck them when they cost too much.
+   - Set `classScanner.markdownTokenBudget` to the number of tokens that you do not want to exceed, and the title compares the export with it: `about 35,700 tokens (24% of 150,000)`.
+2. Choose the folder of the Markdown files. An export has its own folder, and its files take the name of that folder: `engine-context/engine-context.md`, then `engine-context-2.md`... Keep one folder per context.
 
-The same **Sources** button also writes these files one after the other in Markdown files, to attach to a question in the web interface of a language model: ask it to analyze the code, or to change it.
+The same export exists without a diagram: in the explorer of VS Code, select files, folders or both, right-click and choose **Generate Markdown Files for an LLM**. A folder gives its C++ files, at any depth, following the `classScanner.extensions` and `classScanner.exclude` settings; a file that you select is taken as it is, whatever its kind. Without a diagram, the export has no schema and no interface.
 
-- A Markdown file never exceeds 250 KB, so a large selection gives several files: `engine.md`, `engine-2.md`, `engine-3.md`...
+After a patch is applied, bring a context up to date in one click: right-click its folder, or one of its Markdown files, and choose **Regenerate Markdown Files for an LLM**. The Markdown files are written again in place with the same source files as they are now; nothing is asked. Keep the diagram of the project open to have the schema and the interface written again too.
+
+The numbers of tokens are estimates: about one token for four characters of source code, a ratio measured on C++ with one tokenizer. The tokenizer of your model may count differently.
+
+- A Markdown file never exceeds 250 KB, so a large selection gives several files. Change `classScanner.markdownMaxFileSizeKB` to the limit of the tool that receives the files.
 - Each file is structured with tags (`<documents>`, `<document>`, `<source>`, `<document_content>`...), the way Claude reads long documents best: what the file holds and how to read it, the tree of its source files with their sizes and line counts, their classes with the file and line of their declaration, then the source files themselves. It does not tell the model what to do: that is your question. A Markdown file only describes its own files, so it can be given to a model without the others.
 - Every source file is there in full and unchanged, between its tags. A header and its source file follow each other, in the same Markdown file when it can hold them.
 - Paths are absolute and written with `/`, also on Windows: `C:/work/project/inc/core/engine.h`. Each file also has its path in the git repository, for patches.
@@ -181,7 +197,11 @@ git apply --recount --ignore-whitespace change.patch
 
 `--recount` accepts the wrong line counts that a model often writes: git finds each change by the unchanged lines around it. `--ignore-whitespace` lets a patch copied from a web page apply to a file with Windows line endings.
 
-classScanner remembers the list of files of each export. **Export Diagram** > **Sources as Markdown: a saved list of files** exports a list again, with the files as they are now: after a patch is applied, the context of the model is up to date in two clicks, without selecting the classes again. The lists are kept per scanned folder in `~/.classscanner/`, beside the saved arrangement.
+classScanner remembers the list of files of each export made from a diagram. **Export** > **Generate Markdown files from a saved list of files** makes an export again, with the files as they are now: after a patch is applied, the context of the model is up to date without selecting the classes again. The lists are kept per scanned folder in `~/.classscanner/`, beside the saved arrangement.
+
+### Sources as a .zip
+
+**Zip**, in the selection bar, saves the same files of the selected classes in a `.zip` archive, keeping the folder tree or flat. In the **Export** list it is **Export the sources and headers of the selected classes as a .zip**.
 
 ### Saved arrangement
 
@@ -194,7 +214,9 @@ classScanner saves your positions, pinned cards, collapsed groups, active relati
 | **classScanner: Scan Folder for C++ Classes** | Scans a folder and opens its diagram |
 | **classScanner: Rescan** | Scans the folder of the active diagram again |
 | **classScanner: Change Scan Depth** | Asks for another depth and scans the active diagram again |
-| **classScanner: Export Diagram** | Exports images, the schema for an LLM, the sources of the selection, or a saved list of sources again |
+| **classScanner: Export Diagram** | Generates Markdown files for an LLM from the selection or from a saved list of files, exports the sources of the selection as a `.zip`, the schema for an LLM, or images |
+| **Generate Markdown Files for an LLM** | In the right-click menu of the explorer: generates the Markdown files from the selected files and folders |
+| **Regenerate Markdown Files for an LLM** | In the right-click menu of the explorer, on a folder or a Markdown file: generates its exports again, in place |
 
 ## Settings
 
@@ -207,6 +229,8 @@ classScanner saves your positions, pinned cards, collapsed groups, active relati
 | `classScanner.ignoredMacros` | `[]` | Macros removed before parsing, such as `Q_OBJECT` or `DECLARE_DYNAMIC` |
 | `classScanner.maxMembersInAutoMode` | `12` | Member lines shown on a card that follows the zoom |
 | `classScanner.structuralRelations` | `["inherit", "compose"]` | Relations used to compute the layout |
+| `classScanner.markdownMaxFileSizeKB` | `250` | Largest size of a Markdown file generated for an LLM |
+| `classScanner.markdownTokenBudget` | `0` | Number of tokens that the preview of a Markdown export is compared with; 0 for none |
 | `classScanner.rescanOnSave` | `true` | Scan again when a C++ file of an open diagram is saved |
 
 ## Accuracy and limits
