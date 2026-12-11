@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.20
+
+- A Markdown export is its source files alone again: in the preview, the **schema** and the **interface with the rest of the code** are no longer checked at first. Check them to add them; the next export starts with your last choice.
+
 ## 0.1.19
 
 - The two exports of the sources of the selected classes are now apart, each under its own name. The selection bar has a **Markdown** button and a **Zip** button in place of **Sources**, and the **Export** list has **Generate Markdown files from the selected classes** and **Export the sources and headers of the selected classes as a .zip**. The list is in groups, the Markdown files first.

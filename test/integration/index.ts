@@ -111,10 +111,22 @@ async function testFixtureProject(api: ClassScannerApi): Promise<void> {
   assert.ok(bundleText.indexOf('<class_interface>') < bundleText.indexOf('<documents>'), 'The schema and the interface come before the source files');
 
   // The preview of that export is a list of VS Code with every file checked: Enter confirms it.
+  // The schema and the interface are not checked, so that an export is its source files alone...
   const preview = api.previewActiveDiagramSourceBundle(['geo::Scene']);
   await delay(1000);
   await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
-  assert.deepEqual((await preview)?.sort(), ['include/geometry/scene.h', 'src/scene.cpp']);
+  const choice = await preview;
+  assert.deepEqual(Array.from(choice?.paths ?? []).sort(), ['include/geometry/scene.h', 'src/scene.cpp']);
+  assert.equal(choice?.context, undefined, 'The schema and the interface start unchecked');
+  assert.deepEqual(choice?.contextChoice, { schema: false, interfaceText: false });
+  // ... unless the user checked them in the previous export: here the interface.
+  const previewAgain = api.previewActiveDiagramSourceBundle(['geo::Scene'], { schema: false, interfaceText: true });
+  await delay(1000);
+  await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+  const choiceAgain = await previewAgain;
+  assert.equal(choiceAgain?.context?.schema, undefined);
+  assert.ok(choiceAgain?.context?.interfaceText?.includes('used by the rest of the code'), 'The interface starts checked when the previous export had it');
+  assert.deepEqual(choiceAgain?.contextChoice, { schema: false, interfaceText: true });
 
   // The same export from the explorer, without the diagram: a folder and a file of another folder.
   // The Markdown file takes the name of its folder, and lists the classes read from the files.

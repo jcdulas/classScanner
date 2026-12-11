@@ -17,7 +17,7 @@ import { ArchiveLayout, writeSourceArchive } from './sourceArchive';
 import { firstPartPath } from './sourceBundle';
 import { countOf } from './sourceBundleFile';
 import { BundleContext, BundleOrigin, classesOfFiles } from './sourceBundleIndex';
-import { chooseBundleContent } from './sourceBundlePreview';
+import { ContextChoiceMemory, chooseBundleContent } from './sourceBundlePreview';
 import {
   BundleContentOptions,
   buildBundleParts,
@@ -36,6 +36,8 @@ export interface SourceExportContext {
   scannedFolder: string;
   /** Asks the diagram for the schema and the interface of classes. */
   describeClasses: (nodeIds: string[]) => Promise<ClassContext>;
+  /** Whether the user wanted them in the previous export. */
+  contextChoice: ContextChoiceMemory;
 }
 
 /** What a Markdown export is made from. */
@@ -49,6 +51,8 @@ export interface MarkdownRequest {
   origin: BundleOrigin;
   /** Asks the diagram for the schema and the interface of classes; an export without a diagram has none. */
   describeClasses?: (nodeIds: string[]) => Promise<ClassContext>;
+  /** Whether the user wanted them in the previous export; they start unchecked without it. */
+  contextChoice?: ContextChoiceMemory;
   /** The folder that the dialog of the folder of the Markdown files opens in. */
   suggestedFolder: string;
   /** Where the list of the exported files is saved; nowhere when it is left out. */
@@ -81,6 +85,7 @@ export async function generateMarkdownOfClasses(context: SourceExportContext, no
     graph: context.graph,
     origin: 'diagram',
     describeClasses: context.describeClasses,
+    contextChoice: context.contextChoice,
     suggestedFolder: lastList === undefined ? defaultFolder(context) : path.dirname(path.dirname(lastList.targetPath)),
     listStore,
   });
@@ -113,6 +118,7 @@ export async function generateMarkdownOfSavedList(context: SourceExportContext):
     graph: choice.list.root === context.graph.root ? context.graph : undefined,
     origin: 'diagram',
     describeClasses: context.describeClasses,
+    contextChoice: context.contextChoice,
     suggestedFolder: path.dirname(choice.list.targetPath),
     listStore,
   });
@@ -160,7 +166,7 @@ export async function generateMarkdown(request: MarkdownRequest): Promise<void> 
     context: await describeClassesOfFiles(request.graph, readPaths, request.describeClasses),
     maxPartBytes,
   };
-  const choice = await chooseBundleContent(sources, offered, settings.markdownTokenBudget);
+  const choice = await chooseBundleContent(sources, offered, settings.markdownTokenBudget, request.contextChoice?.read());
   if (choice === undefined) {
     return;
   }
@@ -192,6 +198,8 @@ export async function generateMarkdown(request: MarkdownRequest): Promise<void> 
     const list: SavedSourceList = { targetPath, savedAt: now, root: request.root, files: exportedFiles };
     await request.listStore.save(list);
   }
+  // The next export starts with the schema and the interface checked as this one ended.
+  await request.contextChoice?.save(choice.contextChoice);
 
   const size = describeBundleSize(measureBundleParts(parts, context), settings.markdownTokenBudget);
   const sentences = [`classScanner: ${countOf(exportedFiles.length, 'source file')} written to ${folder} (${size}).`];

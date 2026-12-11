@@ -174,13 +174,13 @@ relations
 
 1. A list shows the files, all checked, each with its size and an estimate in tokens. Its title gives the totals of the export: `12 of 14 files, 143 KB, about 35,700 tokens, in 1 Markdown file`. Uncheck the files to leave out: the totals follow. Press Enter to go on.
    - The two buttons above the list keep the **headers only** (they uncheck the `.cpp` files, the usual way to make a context lighter) and **sort the files by size**.
-   - Above the files, two entries add what the diagram knows about these classes: their **schema**, as the **LLM schema** button writes it, and their **interface with the rest of the code**: who uses them and what they use, outside the files that the model sees. They go at the top of the first Markdown file. Each shows its size: on a project with many relations they can be large, so uncheck them when they cost too much.
+   - Above the files, two entries can add what the diagram knows about these classes: their **schema**, as the **LLM schema** button writes it, and their **interface with the rest of the code**: who uses them and what they use, outside the files that the model sees. They are not checked at first: an export is its source files alone. Check one to add it at the top of the first Markdown file; the next export starts with your last choice. Each shows its size: on a project with many relations they can be large.
    - Set `classScanner.markdownTokenBudget` to the number of tokens that you do not want to exceed, and the title compares the export with it: `about 35,700 tokens (24% of 150,000)`.
 2. Choose the folder of the Markdown files. An export has its own folder, and its files take the name of that folder: `engine-context/engine-context.md`, then `engine-context-2.md`... Keep one folder per context.
 
 The same export exists without a diagram: in the explorer of VS Code, select files, folders or both, right-click and choose **Generate Markdown Files for an LLM**. A folder gives its C++ files, at any depth, following the `classScanner.extensions` and `classScanner.exclude` settings; a file that you select is taken as it is, whatever its kind. Without a diagram, the export has no schema and no interface.
 
-After a patch is applied, bring a context up to date in one click: right-click its folder, or one of its Markdown files, and choose **Regenerate Markdown Files for an LLM**. The Markdown files are written again in place with the same source files as they are now; nothing is asked. Keep the diagram of the project open to have the schema and the interface written again too.
+After a patch is applied, bring a context up to date in one click: right-click its folder, or one of its Markdown files, and choose **Regenerate Markdown Files for an LLM**. The Markdown files are written again in place with the same source files as they are now; nothing is asked. An export that has the schema or the interface keeps them when the diagram of the project is open.
 
 The numbers of tokens are estimates: about one token for four characters of source code, a ratio measured on C++ with one tokenizer. The tokenizer of your model may count differently.
 

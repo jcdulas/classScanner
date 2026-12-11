@@ -13,6 +13,7 @@ import { readSettings } from './configuration';
 import { generateMarkdownOfResources, writeMarkdownOfResources } from './explorerExportFlow';
 import { comparablePath } from './pathComparison';
 import { DiagramSource, RegeneratedExport, regenerateExports, regenerateMarkdownOfResources } from './regenerateFlow';
+import { BundleChoice, ContextChoice, NO_CONTEXT_CHOICE } from './sourceBundlePreview';
 import { runExportFlow } from './exportFlow';
 import { PreciseCallsResult } from './preciseCalls';
 import { ArchiveLayout } from './sourceArchive';
@@ -20,6 +21,7 @@ import { BundleResult } from './sourceBundleWriter';
 import { StateStore } from './stateStore';
 
 const LAST_DEPTH_KEY = 'classScanner.lastDepth';
+const MARKDOWN_CONTEXT_KEY = 'classScanner.markdownContextChoice';
 const ACTIVE_CONTEXT_KEY = 'classScanner.diagramIsActive';
 
 /** Returned by `activate`, for the integration tests. */
@@ -34,8 +36,11 @@ export interface ClassScannerApi {
   exportActiveDiagramSources(nodeIds: string[], layout: ArchiveLayout, targetPath: string): Promise<number>;
   /** Saves the sources of the given classes of the active diagram as Markdown files for a language model. */
   exportActiveDiagramSourceBundle(nodeIds: string[], targetPath: string): Promise<BundleResult>;
-  /** Shows the preview of that export, and returns the files left checked when it is confirmed. */
-  previewActiveDiagramSourceBundle(nodeIds: string[]): Promise<string[] | undefined>;
+  /**
+   * Shows the preview of that export, and returns what is left checked when it is confirmed.
+   * `wanted` stands for the choice of the previous export: the schema and the interface start unchecked without it.
+   */
+  previewActiveDiagramSourceBundle(nodeIds: string[], wanted?: ContextChoice): Promise<BundleChoice | undefined>;
   /** Writes in a folder the Markdown files of files and folders, as the right-click menu of the explorer does. */
   exportExplorerSourceBundle(paths: string[], targetFolder: string): Promise<BundleResult>;
   /** Generates again, in place, the exports of folders and of Markdown files, as the right-click menu of the explorer does. */
@@ -72,6 +77,11 @@ export function activate(context: vscode.ExtensionContext): ClassScannerApi {
       const workspace = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(folder));
       const legacyStorage = workspace ? path.join(workspace.uri.fsPath, '.classscanner') : context.globalStorageUri.fsPath;
       return new StateStore(folder, legacyStorage);
+    },
+    // Like the last depth, kept by VS Code for the user, whatever the folder: it is a habit, not a property of a project.
+    markdownContextChoice: {
+      read: () => context.globalState.get<ContextChoice>(MARKDOWN_CONTEXT_KEY, NO_CONTEXT_CHOICE),
+      save: (choice) => context.globalState.update(MARKDOWN_CONTEXT_KEY, choice),
     },
     output,
     onDidBecomeActive: (panel) => setActivePanel(panel),
@@ -245,11 +255,11 @@ export function activate(context: vscode.ExtensionContext): ClassScannerApi {
       }
       return activePanel.writeSourceBundle(nodeIds, targetPath);
     },
-    previewActiveDiagramSourceBundle: (nodeIds) => {
+    previewActiveDiagramSourceBundle: (nodeIds, wanted) => {
       if (activePanel === undefined) {
         return Promise.reject(new Error('No active diagram'));
       }
-      return activePanel.previewSourceBundle(nodeIds);
+      return activePanel.previewSourceBundle(nodeIds, wanted);
     },
     exportExplorerSourceBundle: (paths, targetFolder) =>
       writeMarkdownOfResources(paths.map((filePath) => vscode.Uri.file(filePath)), targetFolder, { extensionUri: context.extensionUri, output }),

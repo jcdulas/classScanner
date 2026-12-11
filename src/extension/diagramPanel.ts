@@ -31,7 +31,7 @@ import { PreciseCallsResult, collectPreciseCalls, methodsToAsk } from './precise
 import { comparablePath } from './pathComparison';
 import { logScanReport } from './scanReportLog';
 import { ArchiveLayout, writeSourceArchive } from './sourceArchive';
-import { chooseBundleContent } from './sourceBundlePreview';
+import { BundleChoice, ContextChoice, ContextChoiceMemory, chooseBundleContent } from './sourceBundlePreview';
 import { BundleResult, readBundleSources, writeSourceBundle } from './sourceBundleWriter';
 import { chooseSourceColumn } from './sourceColumn';
 import { SourceExportContext, describeClassesOfFiles, exportArchiveOfClasses, generateMarkdownOfClasses, generateMarkdownOfSavedList } from './sourceExportFlow';
@@ -55,6 +55,8 @@ export interface ScanTarget {
 export interface PanelServices {
   extensionUri: vscode.Uri;
   createStateStore: (folder: string) => StateStore;
+  /** Whether the user wanted the schema and the interface of the classes in the previous Markdown export (spec §4.7). */
+  markdownContextChoice: ContextChoiceMemory;
   output: vscode.OutputChannel;
   onDidBecomeActive: (panel: DiagramPanel) => void;
   onDidDispose: (panel: DiagramPanel) => void;
@@ -365,7 +367,12 @@ export class DiagramPanel {
   }
 
   private sourceExportContext(): SourceExportContext {
-    return { graph: this.scannedGraph(), scannedFolder: this.target.folder, describeClasses: (nodeIds) => this.requestClassContext(nodeIds) };
+    return {
+      graph: this.scannedGraph(),
+      scannedFolder: this.target.folder,
+      describeClasses: (nodeIds) => this.requestClassContext(nodeIds),
+      contextChoice: this.services.markdownContextChoice,
+    };
   }
 
   /** Lets the user choose a saved isolation, and sends it to the webview, which shows it (spec §4.6). */
@@ -415,16 +422,16 @@ export class DiagramPanel {
   }
 
   /**
-   * Shows the preview of the Markdown export of the classes, and returns the files that were
-   * left checked when it was confirmed. Used by the integration tests.
+   * Shows the preview of the Markdown export of the classes, and returns what was left checked
+   * when it was confirmed. `wanted` stands for the choice of the previous export. Used by the
+   * integration tests.
    */
-  async previewSourceBundle(nodeIds: string[]): Promise<string[] | undefined> {
+  async previewSourceBundle(nodeIds: string[], wanted?: ContextChoice): Promise<BundleChoice | undefined> {
     const graph = this.scannedGraph();
     const files = collectSourceFiles(graph, nodeIds);
     const sources = await readBundleSources(graph.root, files, graph);
     const context = await describeClassesOfFiles(graph, files, (classIds) => this.requestClassContext(classIds));
-    const choice = await chooseBundleContent(sources, { exportDate: new Date().toISOString().slice(0, 10), context });
-    return choice === undefined ? undefined : Array.from(choice.paths);
+    return chooseBundleContent(sources, { exportDate: new Date().toISOString().slice(0, 10), context }, 0, wanted);
   }
 
   private scannedGraph(): Graph {

@@ -3,8 +3,9 @@
 // and an estimate in tokens. Unchecking an entry leaves it out, and the size follows.
 //
 // The entries are the source files and, for an export made from a diagram, the two texts that
-// the diagram adds about their classes: the schema and the interface. Two buttons above the
-// list check the headers only, and sort the files by size.
+// the diagram can add about their classes: the schema and the interface. These two are not
+// checked unless the user checked them in the previous export. Two buttons above the list
+// check the headers only, and sort the files by size.
 //
 // The size is not estimated from the sizes of the files: the Markdown files are built again,
 // in memory, each time the checked entries change (sourceBundleWriter.ts), so that the preview
@@ -36,12 +37,29 @@ const SIZE_DELAY_MS = 150;
 /** The files that "headers only" unchecks: those that hold the code of functions, not their declarations. */
 const IMPLEMENTATION_EXTENSIONS = ['.c', '.cc', '.cpp', '.cxx', '.c++'];
 
+/** Which of the two texts of the diagram the user wants at the top of an export. */
+export interface ContextChoice {
+  schema: boolean;
+  interfaceText: boolean;
+}
+
+/** An export is made of its source files alone until the user asks for more. */
+export const NO_CONTEXT_CHOICE: ContextChoice = { schema: false, interfaceText: false };
+
+/** Keeps the choice of the user from one export to the next. */
+export interface ContextChoiceMemory {
+  read(): ContextChoice;
+  save(choice: ContextChoice): Thenable<void>;
+}
+
 /** What the user left checked in the preview. */
 export interface BundleChoice {
   /** Paths of the source files, relative to the root of the export. */
   paths: Set<string>;
-  /** The schema and the interface that stay in the export; undefined when there is none. */
+  /** The schema and the interface that go in the export; undefined when there is none. */
   context: BundleContext | undefined;
+  /** What to remember for the next export. */
+  contextChoice: ContextChoice;
 }
 
 interface PreviewItem extends vscode.QuickPickItem {
@@ -68,10 +86,16 @@ const SORT_BY_PATH_BUTTON: vscode.QuickInputButton = {
 
 /**
  * Lets the user check what to export among the files that were read and the context in
- * `options`. `tokenBudget` is compared with the size of the export; 0 for none. Returns what
- * was left checked, or undefined when the user closed the list without confirming.
+ * `options`. `tokenBudget` is compared with the size of the export; 0 for none. `wanted` tells
+ * which texts of the context start checked: those of the previous export. Returns what was
+ * left checked, or undefined when the user closed the list without confirming.
  */
-export function chooseBundleContent(sources: BundleSources, options: BundleContentOptions, tokenBudget = 0): Promise<BundleChoice | undefined> {
+export function chooseBundleContent(
+  sources: BundleSources,
+  options: BundleContentOptions,
+  tokenBudget = 0,
+  wanted: ContextChoice = NO_CONTEXT_CHOICE,
+): Promise<BundleChoice | undefined> {
   return new Promise((resolve) => {
     const maxPartBytes = options.maxPartBytes ?? MAX_PART_BYTES;
     const quickPick = vscode.window.createQuickPick<PreviewItem>();
@@ -84,18 +108,30 @@ export function chooseBundleContent(sources: BundleSources, options: BundleConte
     quickPick.ignoreFocusOut = true;
     quickPick.placeholder = 'Uncheck what to leave out. Enter goes on to the folder of the Markdown files.';
 
+    /** The texts that the user wanted and that started unchecked, for lack of room in a Markdown file. */
+    const leftOutForSize = new Set<PreviewItem['role']>();
     /** What is checked now, as the export would take it. */
     const checkedChoice = (): BundleChoice => {
       const checked = quickPick.selectedItems;
+      const hasSchema = checked.some((item) => item.role === 'schema');
+      const hasInterface = checked.some((item) => item.role === 'interface');
       const context: BundleContext = {};
-      if (checked.some((item) => item.role === 'schema')) {
+      if (hasSchema) {
         context.schema = options.context?.schema;
       }
-      if (checked.some((item) => item.role === 'interface')) {
+      if (hasInterface) {
         context.interfaceText = options.context?.interfaceText;
       }
-      const hasContext = context.schema !== undefined || context.interfaceText !== undefined;
-      return { paths: new Set(checked.filter((item) => item.role === 'file').map((item) => item.path)), context: hasContext ? context : undefined };
+      // A text that this export could not offer, or could not hold, says nothing about what the user wants.
+      const isOffered = (role: PreviewItem['role']) => contextItems.some((item) => item.role === role) && !leftOutForSize.has(role);
+      return {
+        paths: new Set(checked.filter((item) => item.role === 'file').map((item) => item.path)),
+        context: hasSchema || hasInterface ? context : undefined,
+        contextChoice: {
+          schema: isOffered('schema') ? hasSchema : wanted.schema,
+          interfaceText: isOffered('interface') ? hasInterface : wanted.interfaceText,
+        },
+      };
     };
     /** Why the checked entries cannot be exported as they are, or undefined when they can. */
     const problemOf = (choice: BundleChoice): string | undefined => {
@@ -133,13 +169,17 @@ export function chooseBundleContent(sources: BundleSources, options: BundleConte
       quickPick.buttons = [HEADERS_ONLY_BUTTON, isSortedBySize ? SORT_BY_PATH_BUTTON : SORT_BY_SIZE_BUTTON];
     };
 
-    // A schema or an interface too large for a Markdown file starts unchecked: its entry still tells its size.
+    // The schema and the interface start as in the previous export: unchecked the first time. One
+    // that is too large for a Markdown file starts unchecked anyway: its entry still tells its size.
     const checkedContextItems: PreviewItem[] = [];
     let checkedContextBytes = 0;
     for (const item of contextItems) {
-      if (checkedContextBytes + item.byteCount <= maxPartBytes / 2) {
+      const isWanted = item.role === 'schema' ? wanted.schema : wanted.interfaceText;
+      if (isWanted && checkedContextBytes + item.byteCount <= maxPartBytes / 2) {
         checkedContextItems.push(item);
         checkedContextBytes += item.byteCount;
+      } else if (isWanted) {
+        leftOutForSize.add(item.role);
       }
     }
     showItems([...checkedContextItems, ...fileItems]);
