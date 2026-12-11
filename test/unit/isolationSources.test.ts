@@ -8,12 +8,15 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { describeExport, groupBundleParts } from '../../src/extension/bundleRegeneration';
 import { commonFolder, listExplorerFiles } from '../../src/extension/explorerFiles';
+import { findExportsOnDisk } from '../../src/extension/exportsOnDisk';
 import { IsolationStore, MAX_SAVED_ISOLATIONS } from '../../src/extension/isolationStore';
 import { ContextTooLargeError, buildSourceBundle, firstPartPath } from '../../src/extension/sourceBundle';
 import { buildBundleParts, contextFitsInPart, describeBundleSize, measureBundleParts, readBundleSources, writeBundleParts } from '../../src/extension/sourceBundleWriter';
 import { documentsOfBundle, rootOfBundle } from '../../src/shared/bundleDocuments';
+import { ALL_RELATION_KINDS } from '../../src/shared/graphModel';
 import { SavedIsolation } from '../../src/shared/savedState';
 import { estimateSchemaTokens, estimateSourceTokens } from '../../src/shared/tokenEstimate';
+import { buildClassContext, orderedRelationKinds } from '../../src/webview/export/classContext';
 import { classesOfBundleDocuments } from '../../src/webview/model/bundleClasses';
 import { FIXTURES_DIRECTORY, scanTestFolder } from './testHelpers';
 
@@ -255,6 +258,39 @@ describe('schema and interface of the classes in a Markdown export', () => {
     expect(describeExport(['# My notes\n'])).toBeUndefined();
   });
 
+  it('records what they were written from, so that the export can be generated again with the same texts', () => {
+    const source = { scanFolder: 'C:/work/project/src', scanDepth: 2, options: { detail: { members: 'public' as const, includeLocations: false }, relationKinds: ['inherit' as const, 'compose' as const] } };
+    const parts = buildSourceBundle(files, { ...OPTIONS, context: { ...context, source }, maxPartBytes: 9000 });
+    // On the second line of the first Markdown file only, after the marker of an export.
+    expect(parts[0].split('\n')[1]).toBe(`<!-- classScanner class context: ${JSON.stringify(source)} -->`);
+    expect(parts[1]).not.toContain('classScanner class context');
+    expect(describeExport(parts)?.contextSource).toEqual(source);
+    // Nothing is recorded for an export without these texts, and a line that cannot be read is ignored.
+    expect(buildSourceBundle(files, { ...OPTIONS, context: { source } })[0]).not.toContain('classScanner class context');
+    expect(describeExport(buildSourceBundle(files, { ...OPTIONS, context }))?.contextSource).toBeUndefined();
+    const damaged = parts.map((part) => part.replace('"scanDepth":2', '"scanDepth":'));
+    expect(describeExport(damaged)).toMatchObject({ hadSchema: true, hadInterface: true });
+    expect(describeExport(damaged)?.contextSource).toBeUndefined();
+  });
+
+  it('writes the two texts from a graph alone, with the options that are given', async () => {
+    const { graph } = await scanTestFolder(PROJECT);
+    const detail = { members: 'all' as const, includeLocations: true };
+    const withRelations = buildClassContext(graph, ['geo::Scene', 'gone::Class'], 'project', { detail, relationKinds: orderedRelationKinds(ALL_RELATION_KINDS) });
+    expect(withRelations.schema).toContain('geo::Scene o-- geo::Layer [*]');
+    expect(withRelations.interfaceText).toContain('# Interface of 1 class of project with the rest of the code');
+    // The same classes with other options: another schema, the same interface, which lists every relation.
+    const light = buildClassContext(graph, ['geo::Scene'], 'project', { detail: { members: 'none', includeLocations: false }, relationKinds: [] });
+    expect(light.schema).not.toContain('geo::Scene o-- geo::Layer');
+    expect(light.schema).not.toContain('shapes: ShapeList');
+    expect(light.schema.length).toBeLessThan(withRelations.schema.length);
+    expect(light.interfaceText).toBe(withRelations.interfaceText);
+    expect(light.options.relationKinds).toEqual([]);
+    expect(buildClassContext(graph, ['gone::Class'], 'project', light.options)).toMatchObject({ schema: '', interfaceText: '' });
+    // The kinds are written in the order of the model, whatever the order they were switched on in.
+    expect(orderedRelationKinds(['compose', 'inherit'])).toEqual(['inherit', 'compose']);
+  });
+
   it('counts their size, and refuses them when they leave too little room for source files', () => {
     const without = measureBundleParts(buildSourceBundle(files, OPTIONS));
     const withContext = measureBundleParts(buildSourceBundle(files, { ...OPTIONS, context }), context);
@@ -275,5 +311,33 @@ describe('exports found on disk', () => {
     expect(groups.get('engine.md')).toEqual(['engine.md', 'engine-2.md', 'engine-3.md', 'engine-10.md']);
     // Without a first part, a numbered file is an export of its own: an export in a folder named `notes-2`.
     expect(groups.get('notes-2.md')).toEqual(['notes-2.md']);
+  });
+
+  it('finds the exports of a folder and of its subfolders, and the export of one of its Markdown files', async () => {
+    const part = buildSourceBundle([{ path: 'a.cpp', bytes: Buffer.from('int a;\n') }], { rootPath: 'C:/work/project', git: undefined, exportDate: '2026-12-11', classes: [] })[0];
+    const write = async (relativePath: string, content: string) => {
+      const filePath = path.join(folder, ...relativePath.split('/'));
+      await mkdir(path.dirname(filePath), { recursive: true });
+      await writeFile(filePath, content);
+      return filePath;
+    };
+    const engine = await write('contexts/engine/engine.md', part);
+    const engineSecond = await write('contexts/engine/engine-2.md', part);
+    const network = await write('contexts/deep/in/the/tree/network.md', part);
+    const loose = await write('contexts/loose.md', part);
+    // Not exports: notes of the user, and what a package manager keeps.
+    await write('contexts/notes.md', '# My notes\n');
+    await write('contexts/engine/readme.md', '');
+    await write('contexts/node_modules/package/package.md', part);
+
+    const contexts = path.join(folder, 'contexts');
+    expect(await findExportsOnDisk([contexts], [])).toEqual([[network], [engine, engineSecond], [loose]]);
+    expect(await findExportsOnDisk([path.join(contexts, 'engine')], [])).toEqual([[engine, engineSecond]]);
+    // A Markdown file stands for its whole export, whichever part it is, and not for the exports of the folders beside it.
+    expect(await findExportsOnDisk([], [engineSecond])).toEqual([[engine, engineSecond]]);
+    expect(await findExportsOnDisk([], [loose])).toEqual([[loose]]);
+    expect(await findExportsOnDisk([], [path.join(contexts, 'notes.md')])).toEqual([]);
+    // An export that is reached twice is generated again once.
+    expect(await findExportsOnDisk([contexts, path.join(contexts, 'engine')], [engine, loose])).toEqual([[network], [engine, engineSecond], [loose]]);
   });
 });

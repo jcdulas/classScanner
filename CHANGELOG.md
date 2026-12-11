@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.21
+
+- **Regenerate Markdown Files for an LLM** on a folder also generates again the exports of its subfolders: with one folder per context, the folder above them brings them all up to date.
+- New command **classScanner: Regenerate All Markdown Files for an LLM**, in the command palette: every export found in the folders of the workspace is generated again. It can be given a keyboard shortcut.
+- An export that has the schema and the interface of its classes keeps them when it is generated again, whether its diagram is open or not: the export records the folder that its diagram scanned and the options of its schema, and the same texts are written again. They were left out without the diagram, and followed the current options of the diagram with it. Exports made with 0.1.19 or 0.1.20 still need their diagram once.
+- A notification shows the export in progress while exports are generated again, and can stop the work.
+
 ## 0.1.20
 
 - A Markdown export is its source files alone again: in the preview, the **schema** and the **interface with the rest of the code** are no longer checked at first. Check them to add them; the next export starts with your last choice.

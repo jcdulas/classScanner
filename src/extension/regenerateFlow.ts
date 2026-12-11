@@ -1,30 +1,34 @@
-// "Regenerate Markdown Files for an LLM", in the right-click menu of the explorer of VS Code
-// (spec §4.7): generates the exports of a folder again, in place, with their source files as
-// they are now. Nothing is asked: the Markdown files tell which source files they hold
-// (bundleRegeneration.ts).
+// "Regenerate Markdown Files for an LLM" (spec §4.7): generates exports again, in place, with
+// their source files as they are now. Nothing is asked: the Markdown files tell which source
+// files they hold (bundleRegeneration.ts). The exports are those of the folders chosen in the
+// explorer of VS Code, with their subfolders, or all those of the workspace.
 //
-// The schema and the interface of the classes, which only a diagram can give, are written
-// again when the diagram of these files is open. Without it, the classes are read from the
-// files as for an export from the explorer, and the two texts are left out.
+// An export that has the schema and the interface of its classes gets them again as its
+// diagram would write them, with the options that the export recorded. The open diagram of
+// its files writes them; without one, the folder of that diagram is scanned again here, and
+// the two texts are written from the graph of that scan (src/webview/export/classContext.ts).
 
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import * as vscode from 'vscode';
+import { createWorkerParseFunction } from '../scanner/parserPool';
+import { scanFolder } from '../scanner/scanFolder';
 import { Graph } from '../shared/graphModel';
-import { ClassContext } from '../shared/messages';
-import { describeExport, groupBundleParts } from './bundleRegeneration';
+import { buildClassContext, projectNameOf } from '../webview/export/classContext';
+import { ExportDescription, describeExport } from './bundleRegeneration';
 import { readSettings } from './configuration';
 import { ExplorerExportServices, readClassesOfFiles } from './explorerExportFlow';
+import { findExportsOnDisk } from './exportsOnDisk';
+import { comparablePath } from './pathComparison';
 import { countOf } from './sourceBundleFile';
-import { BUNDLE_MARKER, BundleContext } from './sourceBundleIndex';
-import { describeClassesOfFiles } from './sourceExportFlow';
+import { BundleContext, ContextSource } from './sourceBundleIndex';
+import { ContextProvider, describeClassesOfFiles } from './sourceExportFlow';
 import { buildBundleParts, contextFitsInPart, describeBundleSize, measureBundleParts, readBundleSources, writeBundleParts } from './sourceBundleWriter';
 
-/** An open diagram, for the exports of its files. */
+/** What knows the classes of the files of an export, and writes their schema and their interface. */
 export interface DiagramSource {
   graph: Graph;
-  /** Asks the diagram for the schema and the interface of classes. */
-  describeClasses: (nodeIds: string[]) => Promise<ClassContext>;
+  contextProvider: ContextProvider;
 }
 
 export interface RegenerationServices extends ExplorerExportServices {
@@ -47,26 +51,44 @@ export interface RegeneratedExport {
   lostContext: boolean;
 }
 
-/** Generates again the exports of the folders and of the Markdown files selected in the explorer, and says what was done. */
-export async function regenerateMarkdownOfResources(resources: vscode.Uri[], services: RegenerationServices): Promise<void> {
+/** Tells the user how far a regeneration is, and whether they stopped it. */
+interface RegenerationProgress {
+  onExport: (doneCount: number, totalCount: number, firstPartPath: string) => void;
+  isCancelled: () => boolean;
+}
+
+const SILENT_PROGRESS: RegenerationProgress = { onExport: () => undefined, isCancelled: () => false };
+
+/**
+ * Generates again the exports of the folders, with their subfolders, and of the Markdown files
+ * given as resources, and says what was done. `emptyMessage` is shown when there is no export.
+ */
+export async function regenerateMarkdownOfResources(resources: vscode.Uri[], services: RegenerationServices, emptyMessage: string): Promise<void> {
   const paths = resources.filter((resource) => resource.scheme === 'file').map((resource) => resource.fsPath);
   const exports = await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: 'classScanner: generating the Markdown files again...' },
-    () => regenerateExports(paths, services),
+    { location: vscode.ProgressLocation.Notification, title: 'classScanner: generating the Markdown files again', cancellable: true },
+    (progress, token) =>
+      regenerateExports(paths, services, {
+        onExport: (doneCount, totalCount, firstPartPath) =>
+          progress.report({ message: `${doneCount + 1} / ${totalCount}: ${exportName(firstPartPath)}`, increment: 100 / totalCount }),
+        isCancelled: () => token.isCancellationRequested,
+      }),
   );
   if (exports.length === 0) {
-    void vscode.window.showInformationMessage('classScanner: no Markdown file generated by classScanner was found in what is selected.');
+    void vscode.window.showInformationMessage(emptyMessage);
     return;
   }
   for (const regenerated of exports) {
     services.output.appendLine(describeRegeneratedExport(regenerated));
   }
   const failedCount = exports.filter((regenerated) => regenerated.failure !== undefined).length;
-  const summary =
-    exports.length === 1
-      ? `classScanner: ${describeRegeneratedExport(exports[0])}`
-      : `classScanner: ${exports.length - failedCount} of ${countOf(exports.length, 'export')} generated again. The output channel "classScanner" has the details.`;
-  if (failedCount > 0) {
+  const lostContextCount = exports.filter((regenerated) => regenerated.lostContext).length;
+  let summary = `classScanner: ${describeRegeneratedExport(exports[0])}`;
+  if (exports.length > 1) {
+    const lostContext = lostContextCount === 0 ? '' : ` ${countOf(lostContextCount, 'export')} lost the schema and the interface of the classes.`;
+    summary = `classScanner: ${exports.length - failedCount} of ${countOf(exports.length, 'export')} generated again.${lostContext} The output channel "classScanner" has the details.`;
+  }
+  if (failedCount > 0 || lostContextCount > 0) {
     void vscode.window.showWarningMessage(summary);
   } else {
     void vscode.window.showInformationMessage(summary);
@@ -74,49 +96,31 @@ export async function regenerateMarkdownOfResources(resources: vscode.Uri[], ser
 }
 
 /**
- * Generates again every export found in the given folders, and the exports of the given
- * Markdown files, whichever of their parts is given. Shows nothing: also used by the integration tests.
+ * Generates again every export found in the given folders, at any depth, and the exports of the
+ * given Markdown files, whichever of their parts is given. Shows nothing by itself: also used
+ * by the integration tests.
  */
-export async function regenerateExports(paths: string[], services: RegenerationServices): Promise<RegeneratedExport[]> {
+export async function regenerateExports(paths: string[], services: RegenerationServices, progress = SILENT_PROGRESS): Promise<RegeneratedExport[]> {
+  const folders: string[] = [];
+  const files: string[] = [];
+  for (const chosenPath of paths) {
+    ((await stat(chosenPath)).isDirectory() ? folders : files).push(chosenPath);
+  }
+  const exports = await findExportsOnDisk(folders, files);
+  // Several exports are often made from the same diagram: its folder is scanned once for them all.
+  const scans = new ScanCache(services);
   const regenerated: RegeneratedExport[] = [];
-  for (const partPaths of await findExports(paths)) {
-    regenerated.push(await regenerateExport(partPaths, services));
+  for (const partPaths of exports) {
+    if (progress.isCancelled()) {
+      break;
+    }
+    progress.onExport(regenerated.length, exports.length, partPaths[0]);
+    regenerated.push(await regenerateExport(partPaths, services, scans));
   }
   return regenerated;
 }
 
-/** The exports to generate again, each as the paths of its Markdown files in order. */
-async function findExports(paths: string[]): Promise<string[][]> {
-  // For each folder: the names of the first Markdown files that are asked for, or `all`.
-  const wantedByFolder = new Map<string, Set<string> | 'all'>();
-  for (const chosenPath of paths) {
-    if ((await stat(chosenPath)).isDirectory()) {
-      wantedByFolder.set(chosenPath, 'all');
-    } else if (wantedByFolder.get(path.dirname(chosenPath)) !== 'all') {
-      const folder = path.dirname(chosenPath);
-      const names = wantedByFolder.get(folder) ?? new Set<string>();
-      wantedByFolder.set(folder, (names as Set<string>).add(path.basename(chosenPath)));
-    }
-  }
-  const exports: string[][] = [];
-  for (const [folder, wanted] of wantedByFolder) {
-    const bundleNames: string[] = [];
-    for (const name of (await readdir(folder)).filter((entry) => entry.toLowerCase().endsWith('.md'))) {
-      if ((await readFile(path.join(folder, name), 'utf8')).startsWith(BUNDLE_MARKER)) {
-        bundleNames.push(name);
-      }
-    }
-    for (const partNames of groupBundleParts(bundleNames).values()) {
-      // A Markdown file that was chosen stands for its whole export, whichever part it is.
-      if (wanted === 'all' || partNames.some((name) => wanted.has(name))) {
-        exports.push(partNames.map((name) => path.join(folder, name)));
-      }
-    }
-  }
-  return exports;
-}
-
-async function regenerateExport(partPaths: string[], services: RegenerationServices): Promise<RegeneratedExport> {
+async function regenerateExport(partPaths: string[], services: RegenerationServices, scans: ScanCache): Promise<RegeneratedExport> {
   const result: RegeneratedExport = { firstPartPath: partPaths[0], exportedFileCount: 0, size: '', missingFiles: [], lostContext: false };
   const partTexts = await Promise.all(partPaths.map((partPath) => readFile(partPath, 'utf8')));
   const description = describeExport(partTexts);
@@ -125,25 +129,14 @@ async function regenerateExport(partPaths: string[], services: RegenerationServi
   }
   const settings = readSettings();
   const root = path.normalize(description.root);
-  const diagram = services.findDiagram(root);
-  const graph = diagram?.graph ?? (await readClassesOfFiles(root, description.files, services));
   const maxPartBytes = settings.markdownMaxFileSizeKB * 1000;
-
-  // The schema and the interface that the export had, as the diagram gives them now.
-  let context: BundleContext | undefined;
   const hadContext = description.hadSchema || description.hadInterface;
-  if (hadContext && diagram !== undefined) {
-    const current = await describeClassesOfFiles(diagram.graph, description.files, diagram.describeClasses);
-    const kept: BundleContext = {};
-    if (description.hadSchema) {
-      kept.schema = current?.schema;
-    }
-    if (description.hadInterface) {
-      kept.interfaceText = current?.interfaceText;
-    }
-    const hasText = kept.schema !== undefined || kept.interfaceText !== undefined;
-    context = hasText && contextFitsInPart(kept, maxPartBytes) ? kept : undefined;
-  }
+
+  // What knows the classes of these files: their open diagram, else the scan that the export
+  // recorded with its schema and interface, else the files themselves, without what uses them.
+  const diagram = services.findDiagram(root) ?? (hadContext ? await scans.diagramOf(description.contextSource, root) : undefined);
+  const graph = diagram?.graph ?? (await readClassesOfFiles(root, description.files, services));
+  const context = hadContext && diagram !== undefined ? await contextOf(description, diagram, maxPartBytes) : undefined;
 
   const sources = await readBundleSources(root, description.files, graph);
   if (sources.sourceFiles.length === 0) {
@@ -161,8 +154,88 @@ async function regenerateExport(partPaths: string[], services: RegenerationServi
   };
 }
 
+/**
+ * The schema and the interface that an export had, written again with the options that it
+ * recorded. An export made before the options were recorded gets the current ones of its
+ * diagram. Undefined when nothing can be written, or when it no longer fits in a Markdown file.
+ */
+async function contextOf(description: ExportDescription, diagram: DiagramSource, maxPartBytes: number): Promise<BundleContext | undefined> {
+  const current = await describeClassesOfFiles(diagram.graph, description.files, diagram.contextProvider, description.contextSource?.options);
+  const kept: BundleContext = { source: current?.source };
+  if (description.hadSchema) {
+    kept.schema = current?.schema;
+  }
+  if (description.hadInterface) {
+    kept.interfaceText = current?.interfaceText;
+  }
+  const hasText = kept.schema !== undefined || kept.interfaceText !== undefined;
+  return hasText && contextFitsInPart(kept, maxPartBytes) ? kept : undefined;
+}
+
+/**
+ * Scans the folders of diagrams that are not open, to write the schema and the interface of
+ * their exports. A scan gives the graph that the diagram had: same folder, same depth, and
+ * the current settings of the scan, as when the diagram scans again.
+ */
+class ScanCache {
+  /** The graph of each scan, or undefined when the scan failed, by folder and depth. */
+  private readonly scans = new Map<string, Promise<Graph | undefined>>();
+
+  constructor(private readonly services: ExplorerExportServices) {}
+
+  /**
+   * What stands for the diagram that an export was made from. Undefined when the export
+   * recorded no scan, when the scan fails, or when its files are no longer relative to `root`.
+   */
+  async diagramOf(source: ContextSource | undefined, root: string): Promise<DiagramSource | undefined> {
+    if (source === undefined) {
+      return undefined;
+    }
+    const scanFolder = path.normalize(source.scanFolder);
+    const key = `${comparablePath(scanFolder)}|${source.scanDepth}`;
+    let scan = this.scans.get(key);
+    if (scan === undefined) {
+      scan = this.scan(scanFolder, source.scanDepth);
+      this.scans.set(key, scan);
+    }
+    const graph = await scan;
+    if (graph === undefined || comparablePath(graph.root) !== comparablePath(root)) {
+      return undefined;
+    }
+    const projectName = projectNameOf(scanFolder);
+    return {
+      graph,
+      contextProvider: {
+        scanFolder,
+        scanDepth: source.scanDepth,
+        describeClasses: async (nodeIds, options) => buildClassContext(graph, nodeIds, projectName, options ?? source.options),
+      },
+    };
+  }
+
+  private async scan(folder: string, depth: number): Promise<Graph | undefined> {
+    const settings = readSettings();
+    try {
+      const workerScript = vscode.Uri.joinPath(this.services.extensionUri, 'dist', 'parserWorker.js').fsPath;
+      const result = await scanFolder({
+        folder,
+        discovery: { maxDepth: depth, extensions: settings.extensions, exclude: settings.exclude },
+        parseFiles: createWorkerParseFunction(workerScript, { ignoredMacros: settings.ignoredMacros, maxFileSizeBytes: settings.maxFileSizeKB * 1024 }),
+      });
+      return result.graph;
+    } catch (error) {
+      this.services.output.appendLine(`Markdown export: ${folder} could not be scanned. ${String(error)}`);
+      return undefined;
+    }
+  }
+}
+
+function exportName(firstPartPath: string): string {
+  return path.basename(firstPartPath, path.extname(firstPartPath));
+}
+
 function describeRegeneratedExport(regenerated: RegeneratedExport): string {
-  const name = path.basename(regenerated.firstPartPath, path.extname(regenerated.firstPartPath));
+  const name = exportName(regenerated.firstPartPath);
   if (regenerated.failure !== undefined) {
     return `${name} was not generated again: ${regenerated.failure}.`;
   }
@@ -172,7 +245,9 @@ function describeRegeneratedExport(regenerated: RegeneratedExport): string {
     sentences.push(`Left out, because they do not exist any more: ${names}.`);
   }
   if (regenerated.lostContext) {
-    sentences.push('The schema and the interface of its classes were left out: they need the diagram of these files to be open, and room in the first Markdown file.');
+    sentences.push(
+      'The schema and the interface of its classes were left out: its diagram is not open and the folder of that diagram could not be scanned again, or they no longer fit in the first Markdown file.',
+    );
   }
   return sentences.join(' ');
 }

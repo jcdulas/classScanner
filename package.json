@@ -2,7 +2,7 @@
   "name": "class-scanner",
   "displayName": "classScanner: C++ Class Diagrams",
   "description": "Interactive class diagrams of C++ code, smooth beyond 1000 classes. Scan a folder, explore the relations, export for docs or for an LLM.",
-  "version": "0.1.20",
+  "version": "0.1.21",
   "publisher": "jcdulas",
   "license": "BSD-3-Clause",
   "icon": "assets/icon.png",
@@ -73,6 +73,11 @@
       {
         "command": "classScanner.regenerateMarkdown",
         "title": "Regenerate Markdown Files for an LLM",
+        "category": "classScanner"
+      },
+      {
+        "command": "classScanner.regenerateAllMarkdown",
+        "title": "Regenerate All Markdown Files for an LLM",
         "category": "classScanner"
       }
     ],

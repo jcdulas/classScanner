@@ -115,7 +115,7 @@ export function chooseBundleContent(
       const checked = quickPick.selectedItems;
       const hasSchema = checked.some((item) => item.role === 'schema');
       const hasInterface = checked.some((item) => item.role === 'interface');
-      const context: BundleContext = {};
+      const context: BundleContext = { source: options.context?.source };
       if (hasSchema) {
         context.schema = options.context?.schema;
       }

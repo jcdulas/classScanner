@@ -180,7 +180,11 @@ relations
 
 The same export exists without a diagram: in the explorer of VS Code, select files, folders or both, right-click and choose **Generate Markdown Files for an LLM**. A folder gives its C++ files, at any depth, following the `classScanner.extensions` and `classScanner.exclude` settings; a file that you select is taken as it is, whatever its kind. Without a diagram, the export has no schema and no interface.
 
-After a patch is applied, bring a context up to date in one click: right-click its folder, or one of its Markdown files, and choose **Regenerate Markdown Files for an LLM**. The Markdown files are written again in place with the same source files as they are now; nothing is asked. An export that has the schema or the interface keeps them when the diagram of the project is open.
+After a patch is applied, bring a context up to date in one click: right-click its folder, or one of its Markdown files, and choose **Regenerate Markdown Files for an LLM**. The Markdown files are written again in place with the same source files as they are now; nothing is asked.
+
+- A folder is searched with its subfolders: with one folder per context, right-click the folder above them to bring them all up to date.
+- **classScanner: Regenerate All Markdown Files for an LLM**, in the command palette, does it for every context found in the folders of the workspace. Give it a keyboard shortcut in **Keyboard Shortcuts** if you use it often.
+- An export that has the schema or the interface gets them again as they were first written, with the same options, whether the diagram is open or not: the export remembers which folder its diagram scanned, and that folder is scanned again when needed.
 
 The numbers of tokens are estimates: about one token for four characters of source code, a ratio measured on C++ with one tokenizer. The tokenizer of your model may count differently.
 
@@ -216,7 +220,8 @@ classScanner saves your positions, pinned cards, collapsed groups, active relati
 | **classScanner: Change Scan Depth** | Asks for another depth and scans the active diagram again |
 | **classScanner: Export Diagram** | Generates Markdown files for an LLM from the selection or from a saved list of files, exports the sources of the selection as a `.zip`, the schema for an LLM, or images |
 | **Generate Markdown Files for an LLM** | In the right-click menu of the explorer: generates the Markdown files from the selected files and folders |
-| **Regenerate Markdown Files for an LLM** | In the right-click menu of the explorer, on a folder or a Markdown file: generates its exports again, in place |
+| **Regenerate Markdown Files for an LLM** | In the right-click menu of the explorer, on a folder or a Markdown file: generates its exports again, in place, with those of its subfolders |
+| **classScanner: Regenerate All Markdown Files for an LLM** | Generates again every export found in the folders of the workspace |
 
 ## Settings
 

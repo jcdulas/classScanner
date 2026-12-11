@@ -108,6 +108,8 @@ Things that are easy to break:
 - The scan must stay fast on network drives, where every file system call costs a round trip (spec §2.3): no call per file while listing, and synchronous reads in the parser workers. Measure a change of the scan with `npm run benchmark -- --latency 10`.
 - Parser worker types live in `parserWorkerProtocol.ts` so that the extension never imports `parserWorker.ts`, whose top-level code starts a worker.
 - `src/webview/` must not import from `src/extension/`, `src/model/` or `src/scanner/` (Node APIs), only from `src/shared/`.
+- The extension host imports one module of the webview, `src/webview/export/classContext.ts`, to write the schema and the interface of an export without a diagram (spec §4.7). That module and everything it imports (`export/llmSchema.ts`, `export/interfaceText.ts`, `model/selectionInterface.ts`, `ui/labels.ts`...) must stay free of the DOM and of JSX: they are compiled for Node too.
+- A Markdown export must be generated again from its Markdown files alone (`src/extension/bundleRegeneration.ts`). When what an export depends on changes, record it in the export, as the scan and the options of its schema are (`ContextSource` in `sourceBundleIndex.ts`).
 
 ## Testing
 

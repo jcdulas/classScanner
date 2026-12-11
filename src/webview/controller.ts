@@ -3,8 +3,18 @@
 
 import { documentsOfBundle } from '../shared/bundleDocuments';
 import { Graph } from '../shared/graphModel';
-import { ChangedFileLines, ClassContext, ExportFormat, ExportScope, HostToWebviewMessage, PreciseCall, SourceExportFormat } from '../shared/messages';
+import {
+  ChangedFileLines,
+  ClassContext,
+  ClassContextOptions,
+  ExportFormat,
+  ExportScope,
+  HostToWebviewMessage,
+  PreciseCall,
+  SourceExportFormat,
+} from '../shared/messages';
 import { IsolationSnapshot, SchemaDetail } from '../shared/savedState';
+import { buildClassContext, orderedRelationKinds, projectNameOf } from './export/classContext';
 import { buildInterfaceText } from './export/interfaceText';
 import { buildLlmSchema, estimateTokenCount } from './export/llmSchema';
 import { buildSvg } from './export/svgExport';
@@ -237,21 +247,16 @@ export class DiagramController {
 
   /**
    * The schema and the interface of classes with the rest of the code, as the "LLM schema"
-   * button and the panel of the interface write them, for the top of a Markdown export (spec §4.7).
+   * button and the panel of the interface write them, for the top of a Markdown export
+   * (spec §4.7). Without `options`, the schema is written with the current options of the diagram.
    */
-  private buildClassContext(nodeIds: string[]): ClassContext {
+  private buildClassContext(nodeIds: string[], options: ClassContextOptions | undefined): ClassContext {
+    const usedOptions = options ?? { detail: this.store.schemaDetail, relationKinds: orderedRelationKinds(this.store.activeRelations) };
     const graph = this.store.graph;
-    const knownIds = nodeIds.filter((id) => this.store.nodeById.has(id));
-    if (graph === undefined || knownIds.length === 0) {
-      return { schema: '', interfaceText: '' };
+    if (graph === undefined) {
+      return { schema: '', interfaceText: '', options: usedOptions };
     }
-    const projectName = this.projectName(graph.root);
-    const selection = new Set(knownIds);
-    const selectionInterface = computeSelectionInterface(graph, selection, this.store.preciseCalls);
-    return {
-      schema: buildLlmSchema(graph, knownIds, { projectName, relationKinds: this.store.activeRelations, detail: this.store.schemaDetail }),
-      interfaceText: buildInterfaceText(graph, selection, selectionInterface, projectName),
-    };
+    return buildClassContext(graph, nodeIds, this.projectName(graph.root), usedOptions, this.store.preciseCalls);
   }
 
   /** Shows an isolation of chosen classes, and says so when a filter hides some of them. Returns false when no class is left to show. */
@@ -328,7 +333,7 @@ export class DiagramController {
         this.host.post({ type: 'selectionResult', nodeIds: Array.from(this.store.selection) });
         return;
       case 'classContextRequest':
-        this.host.post({ type: 'classContextResult', context: this.buildClassContext(message.nodeIds) });
+        this.host.post({ type: 'classContextResult', context: this.buildClassContext(message.nodeIds, message.options) });
         return;
       case 'measurePerformance':
         if (this.renderer !== undefined) {
@@ -424,8 +429,7 @@ export class DiagramController {
 
   /** The name of the folder the user scanned; the root of the graph can be its parent (spec §2.2). */
   private projectName(graphRoot: string): string {
-    const scannedFolder = this.store.report?.folder ?? graphRoot;
-    return scannedFolder.split(/[\\/]/).filter((part) => part !== '').pop() ?? scannedFolder;
+    return projectNameOf(this.store.report?.folder ?? graphRoot);
   }
 
   // ---- Persistence ----

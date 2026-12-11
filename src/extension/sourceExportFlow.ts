@@ -11,7 +11,7 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import { collectSourceFiles } from '../model/sourceFiles';
 import { Graph } from '../shared/graphModel';
-import { ClassContext } from '../shared/messages';
+import { ClassContext, ClassContextOptions } from '../shared/messages';
 import { readSettings } from './configuration';
 import { ArchiveLayout, writeSourceArchive } from './sourceArchive';
 import { firstPartPath } from './sourceBundle';
@@ -24,18 +24,31 @@ import {
   contextFitsInPart,
   describeBundleSize,
   measureBundleParts,
+  portablePath,
   readBundleSources,
   writeBundleParts,
 } from './sourceBundleWriter';
 import { SavedSourceList, SourceListStore } from './sourceListStore';
+
+/**
+ * What gives the schema and the interface of classes: a diagram, or the scan that a diagram
+ * was made from (regenerateFlow.ts).
+ */
+export interface ContextProvider {
+  /** The folder that was scanned, and the depth of the scan: an export records them with its two texts. */
+  scanFolder: string;
+  scanDepth: number;
+  /** Writes the two texts. Without `options`, the schema is written with the current options of the diagram. */
+  describeClasses: (nodeIds: string[], options?: ClassContextOptions) => Promise<ClassContext>;
+}
 
 /** What an export needs to know about the diagram it is made from. */
 export interface SourceExportContext {
   graph: Graph;
   /** The folder of the diagram: saved lists are kept per scanned folder. */
   scannedFolder: string;
-  /** Asks the diagram for the schema and the interface of classes. */
-  describeClasses: (nodeIds: string[]) => Promise<ClassContext>;
+  /** Gives the schema and the interface of classes. */
+  contextProvider: ContextProvider;
   /** Whether the user wanted them in the previous export. */
   contextChoice: ContextChoiceMemory;
 }
@@ -49,8 +62,8 @@ export interface MarkdownRequest {
   /** The graph that tells which classes the files declare, when it has the same root. */
   graph: Graph | undefined;
   origin: BundleOrigin;
-  /** Asks the diagram for the schema and the interface of classes; an export without a diagram has none. */
-  describeClasses?: (nodeIds: string[]) => Promise<ClassContext>;
+  /** Gives the schema and the interface of classes; an export without a diagram has none. */
+  contextProvider?: ContextProvider;
   /** Whether the user wanted them in the previous export; they start unchecked without it. */
   contextChoice?: ContextChoiceMemory;
   /** The folder that the dialog of the folder of the Markdown files opens in. */
@@ -84,7 +97,7 @@ export async function generateMarkdownOfClasses(context: SourceExportContext, no
     files: collectSourceFiles(context.graph, nodeIds),
     graph: context.graph,
     origin: 'diagram',
-    describeClasses: context.describeClasses,
+    contextProvider: context.contextProvider,
     contextChoice: context.contextChoice,
     suggestedFolder: lastList === undefined ? defaultFolder(context) : path.dirname(path.dirname(lastList.targetPath)),
     listStore,
@@ -117,7 +130,7 @@ export async function generateMarkdownOfSavedList(context: SourceExportContext):
     // The classes that the export lists come from the diagram, whose files must be the same ones.
     graph: choice.list.root === context.graph.root ? context.graph : undefined,
     origin: 'diagram',
-    describeClasses: context.describeClasses,
+    contextProvider: context.contextProvider,
     contextChoice: context.contextChoice,
     suggestedFolder: path.dirname(choice.list.targetPath),
     listStore,
@@ -163,7 +176,7 @@ export async function generateMarkdown(request: MarkdownRequest): Promise<void> 
   const offered: BundleContentOptions = {
     exportDate: now.slice(0, 10),
     origin: request.origin,
-    context: await describeClassesOfFiles(request.graph, readPaths, request.describeClasses),
+    context: await describeClassesOfFiles(request.graph, readPaths, request.contextProvider),
     maxPartBytes,
   };
   const choice = await chooseBundleContent(sources, offered, settings.markdownTokenBudget, request.contextChoice?.read());
@@ -175,8 +188,8 @@ export async function generateMarkdown(request: MarkdownRequest): Promise<void> 
   if (context !== undefined && chosenPaths.size < readPaths.length) {
     // Files were left out, maybe with classes: the two texts are asked again for the classes that stay.
     const exportedPaths = readPaths.filter((filePath) => chosenPaths.has(filePath));
-    const current = await describeClassesOfFiles(request.graph, exportedPaths, request.describeClasses);
-    const kept: BundleContext = {};
+    const current = await describeClassesOfFiles(request.graph, exportedPaths, request.contextProvider);
+    const kept: BundleContext = { source: current?.source };
     if (context.schema !== undefined) {
       kept.schema = current?.schema;
     }
@@ -220,27 +233,34 @@ export async function generateMarkdown(request: MarkdownRequest): Promise<void> 
 }
 
 /**
- * The schema and the interface of an export, asked to the diagram: those of the classes that
- * the exported files declare. A file brings all its classes to the export, selected or not,
- * so these are the classes whose code the model sees, and the interface is what crosses their
- * border. `files` are relative to the root of the graph. Undefined without a diagram, and when
- * the files declare no class.
+ * The schema and the interface of an export: those of the classes that the exported files
+ * declare. A file brings all its classes to the export, selected or not, so these are the
+ * classes whose code the model sees, and the interface is what crosses their border. `files`
+ * are relative to the root of the graph. `options` are those of the schema; the current ones
+ * of the diagram when they are left out. Undefined without a provider, and when the files
+ * declare no class.
  */
 export async function describeClassesOfFiles(
   graph: Graph | undefined,
   files: string[],
-  describeClasses: ((nodeIds: string[]) => Promise<ClassContext>) | undefined,
+  provider: ContextProvider | undefined,
+  options?: ClassContextOptions,
 ): Promise<BundleContext | undefined> {
-  if (graph === undefined || describeClasses === undefined) {
+  if (graph === undefined || provider === undefined) {
     return undefined;
   }
   const classIds = classesOfFiles(graph, files).map((bundleClass) => bundleClass.id);
-  return classIds.length === 0 ? undefined : bundleContextOf(await describeClasses(classIds));
+  if (classIds.length === 0) {
+    return undefined;
+  }
+  return bundleContextOf(await provider.describeClasses(classIds, options), provider);
 }
 
-/** The two texts of the diagram as a bundle takes them: a text that says nothing is left out. */
-function bundleContextOf(classContext: ClassContext): BundleContext | undefined {
-  const context: BundleContext = {};
+/** The two texts as a bundle takes them, with what they were written from. A text that says nothing is left out. */
+function bundleContextOf(classContext: ClassContext, provider: ContextProvider): BundleContext | undefined {
+  const context: BundleContext = {
+    source: { scanFolder: portablePath(provider.scanFolder), scanDepth: provider.scanDepth, options: classContext.options },
+  };
   if (classContext.schema.trim() !== '') {
     context.schema = classContext.schema;
   }

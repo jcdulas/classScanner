@@ -5,7 +5,7 @@
 // This module only reads texts and names: regenerateFlow.ts reads and writes the files.
 
 import { documentsOfBundle, rootOfBundle } from '../shared/bundleDocuments';
-import { BundleOrigin, INTERFACE_TAG, SCHEMA_TAG, originOfBundle } from './sourceBundleIndex';
+import { BundleOrigin, ContextSource, INTERFACE_TAG, SCHEMA_TAG, contextSourceOfBundle, originOfBundle } from './sourceBundleIndex';
 
 /** What an export on disk was made of. */
 export interface ExportDescription {
@@ -17,6 +17,8 @@ export interface ExportDescription {
   /** Whether its first Markdown file holds the schema, and the interface, of its classes. */
   hadSchema: boolean;
   hadInterface: boolean;
+  /** What these two texts were written from; undefined for an export without them, or made before this was recorded. */
+  contextSource?: ContextSource;
 }
 
 /**
@@ -67,11 +69,16 @@ export function describeExport(partTexts: string[]): ExportDescription | undefin
   // The two texts of the diagram are in the first part, before its documents, each tag on a line of its own.
   const documentsStart = partTexts[0].indexOf('\n<documents>\n');
   const frame = documentsStart < 0 ? partTexts[0] : partTexts[0].slice(0, documentsStart);
-  return {
+  const description: ExportDescription = {
     root,
     files: Array.from(files),
     origin: originOfBundle(frame),
     hadSchema: frame.includes(`\n<${SCHEMA_TAG}>\n`),
     hadInterface: frame.includes(`\n<${INTERFACE_TAG}>\n`),
   };
+  const contextSource = contextSourceOfBundle(frame);
+  if (contextSource !== undefined) {
+    description.contextSource = contextSource;
+  }
+  return description;
 }

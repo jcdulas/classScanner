@@ -11,6 +11,7 @@
 
 import path from 'node:path';
 import { Graph } from '../shared/graphModel';
+import { ClassContextOptions } from '../shared/messages';
 import { estimateSourceTokens } from '../shared/tokenEstimate';
 import { FileSection, absolutePathOf, countOf } from './sourceBundleFile';
 
@@ -43,6 +44,47 @@ export interface BundleContext {
   schema?: string;
   /** How the classes are used by the rest of the code, and what they use of it (src/webview/export/interfaceText.ts). */
   interfaceText?: string;
+  /** What the two texts were written from; kept in the first part, to write the same texts when the export is generated again. */
+  source?: ContextSource;
+}
+
+/**
+ * What the schema and the interface of an export were written from: the scan that gave the
+ * graph of the diagram, and the options of the schema. With it, an export that is generated
+ * again gets the texts that its diagram would give, whether that diagram is open or not, and
+ * whatever its options are by then.
+ */
+export interface ContextSource {
+  /** Absolute path of the folder that the diagram scanned, written with `/`. */
+  scanFolder: string;
+  /** Depth of that scan; -1 for unlimited. */
+  scanDepth: number;
+  options: ClassContextOptions;
+}
+
+/** The second line of a part that holds a schema or an interface: what they were written from, as JSON in a comment. */
+const CONTEXT_SOURCE_START = '<!-- classScanner class context: ';
+const CONTEXT_SOURCE_END = ' -->';
+
+/** The context source that a Markdown file of a bundle records, or undefined when it has none or when it cannot be read. */
+export function contextSourceOfBundle(markdown: string): ContextSource | undefined {
+  const start = markdown.indexOf(CONTEXT_SOURCE_START);
+  const end = start < 0 ? -1 : markdown.indexOf(CONTEXT_SOURCE_END, start);
+  if (end < 0) {
+    return undefined;
+  }
+  try {
+    const source = JSON.parse(markdown.slice(start + CONTEXT_SOURCE_START.length, end)) as ContextSource;
+    const isComplete =
+      typeof source.scanFolder === 'string' &&
+      typeof source.scanDepth === 'number' &&
+      typeof source.options?.detail?.members === 'string' &&
+      typeof source.options.detail.includeLocations === 'boolean' &&
+      Array.isArray(source.options.relationKinds);
+    return isComplete ? source : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The tags of the two texts of a `BundleContext`. */
@@ -114,7 +156,12 @@ export function classesOfFiles(graph: Graph, filePaths: string[]): BundleClass[]
 
 /** Both texts end with a line break. */
 export function renderPartFrame(content: PartContent): PartFrame {
-  const start = [BUNDLE_MARKER, '<source_export>', '<description>', ...descriptionLines(content), '</description>'];
+  const start = [BUNDLE_MARKER];
+  const hasContextText = content.context?.schema !== undefined || content.context?.interfaceText !== undefined;
+  if (hasContextText && content.context?.source !== undefined) {
+    start.push(`${CONTEXT_SOURCE_START}${JSON.stringify(content.context.source)}${CONTEXT_SOURCE_END}`);
+  }
+  start.push('<source_export>', '<description>', ...descriptionLines(content), '</description>');
   start.push('<reading_instructions>', ...readingRules(content), '</reading_instructions>');
   start.push('<file_tree>', ...fileTreeLines(content), '</file_tree>');
   const classes = classesOfPart(content);

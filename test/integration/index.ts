@@ -155,6 +155,23 @@ async function testFixtureProject(api: ClassScannerApi): Promise<void> {
   // The diagram of these files is open: the schema and the interface are written again.
   const bundleAgain = await readFile(bundlePath, 'utf8');
   assert.equal(bundleAgain, bundleText, 'The export of the diagram is generated again with its schema and its interface');
+
+  // The same without the diagram: the export tells which folder to scan and with which options
+  // the schema was written, so the two texts come back as the diagram wrote them.
+  assert.match(bundleText.split('\n')[1], /^<!-- classScanner class context: \{"scanFolder":.*"scanDepth":-1.*"relationKinds":\[.*\]\}\} -->$/);
+  await writeFile(bundlePath, bundleText.replace('int shapeCount', 'int oldShapeCount').replace('geo::Scene o-- geo::Layer [*]', 'an old relation'));
+  const withoutDiagram = await api.regenerateSourceBundles([bundlePath], true);
+  assert.equal(withoutDiagram.length, 1);
+  assert.equal(withoutDiagram[0].failure, undefined);
+  assert.equal(withoutDiagram[0].lostContext, false, 'The schema and the interface do not need the diagram to be open');
+  assert.equal(await readFile(bundlePath, 'utf8'), bundleText, 'The scan of the folder gives the texts that the diagram gave');
+
+  // A folder is searched with its subfolders: both exports are found from the folder above them.
+  const fromParentFolder = await api.regenerateSourceBundles([OUTPUT_FOLDER], true);
+  const foundPaths = fromParentFolder.map((regeneratedExport) => regeneratedExport.firstPartPath);
+  assert.ok(foundPaths.includes(bundlePath) && foundPaths.includes(explorerBundle.partPaths[0]), 'The exports of the subfolders are generated again too');
+  assert.ok(fromParentFolder.every((regeneratedExport) => regeneratedExport.failure === undefined && !regeneratedExport.lostContext));
+  assert.equal(await readFile(bundlePath, 'utf8'), bundleText);
   console.log(`Fixture project shown, layout in ${Math.round(info.layoutDurationMs)} ms.`);
 }
 

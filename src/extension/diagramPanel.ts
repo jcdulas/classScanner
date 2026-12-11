@@ -13,6 +13,7 @@ import { ScanResult, scanFolder } from '../scanner/scanFolder';
 import {
   ChangedFileLines,
   ClassContext,
+  ClassContextOptions,
   ExportFormat,
   ExportScope,
   FrameStatistics,
@@ -34,7 +35,7 @@ import { ArchiveLayout, writeSourceArchive } from './sourceArchive';
 import { BundleChoice, ContextChoice, ContextChoiceMemory, chooseBundleContent } from './sourceBundlePreview';
 import { BundleResult, readBundleSources, writeSourceBundle } from './sourceBundleWriter';
 import { chooseSourceColumn } from './sourceColumn';
-import { SourceExportContext, describeClassesOfFiles, exportArchiveOfClasses, generateMarkdownOfClasses, generateMarkdownOfSavedList } from './sourceExportFlow';
+import { ContextProvider, SourceExportContext, describeClassesOfFiles, exportArchiveOfClasses, generateMarkdownOfClasses, generateMarkdownOfSavedList } from './sourceExportFlow';
 import { StateStore } from './stateStore';
 import { buildWebviewHtml } from './webviewHtml';
 
@@ -342,11 +343,20 @@ export class DiagramPanel {
    * The schema and the interface of classes, as the diagram writes them with its current
    * options, for the top of a Markdown export (spec §4.7).
    */
-  requestClassContext(nodeIds: string[]): Promise<ClassContext> {
+  requestClassContext(nodeIds: string[], options?: ClassContextOptions): Promise<ClassContext> {
     return new Promise((resolve) => {
       this.pendingClassContextRequest = resolve;
-      this.post({ type: 'classContextRequest', nodeIds });
+      this.post({ type: 'classContextRequest', nodeIds, options });
     });
+  }
+
+  /** The diagram as what gives the schema and the interface of the classes of an export. */
+  get contextProvider(): ContextProvider {
+    return {
+      scanFolder: this.target.folder,
+      scanDepth: this.target.depth,
+      describeClasses: (nodeIds, options) => this.requestClassContext(nodeIds, options),
+    };
   }
 
   /**
@@ -370,7 +380,7 @@ export class DiagramPanel {
     return {
       graph: this.scannedGraph(),
       scannedFolder: this.target.folder,
-      describeClasses: (nodeIds) => this.requestClassContext(nodeIds),
+      contextProvider: this.contextProvider,
       contextChoice: this.services.markdownContextChoice,
     };
   }
@@ -417,7 +427,7 @@ export class DiagramPanel {
     const graph = this.scannedGraph();
     const exportDate = new Date().toISOString().slice(0, 10);
     const files = collectSourceFiles(graph, nodeIds);
-    const context = await describeClassesOfFiles(graph, files, (classIds) => this.requestClassContext(classIds));
+    const context = await describeClassesOfFiles(graph, files, this.contextProvider);
     return writeSourceBundle({ root: graph.root, files, graph, targetPath, exportDate, context });
   }
 
@@ -430,7 +440,7 @@ export class DiagramPanel {
     const graph = this.scannedGraph();
     const files = collectSourceFiles(graph, nodeIds);
     const sources = await readBundleSources(graph.root, files, graph);
-    const context = await describeClassesOfFiles(graph, files, (classIds) => this.requestClassContext(classIds));
+    const context = await describeClassesOfFiles(graph, files, this.contextProvider);
     return chooseBundleContent(sources, { exportDate: new Date().toISOString().slice(0, 10), context }, 0, wanted);
   }
 

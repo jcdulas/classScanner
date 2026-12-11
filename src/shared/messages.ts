@@ -30,16 +30,24 @@ export type ExportScope = 'view' | 'diagram' | 'selection';
  */
 export type SourceExportFormat = 'markdown' | 'zip';
 
+/** What the schema of classes is written with: the options of the "LLM schema" button, and the relations that it lists. */
+export interface ClassContextOptions {
+  detail: SchemaDetail;
+  relationKinds: RelationKind[];
+}
+
 /**
  * What the diagram tells about classes beside their source files, to put it at the top of a
  * Markdown export (spec §4.7). Both texts are those of the diagram: the schema of the "LLM
- * schema" button, with its options, and the interface that its panel copies.
+ * schema" button and the interface that its panel copies.
  */
 export interface ClassContext {
   /** The schema of the classes for a language model. */
   schema: string;
   /** How the classes are used by the rest of the code, and what they use of it. */
   interfaceText: string;
+  /** What the schema was written with: kept in the export, to write the same schema when it is generated again. */
+  options: ClassContextOptions;
 }
 
 /** Lines of a file, both included and 1-based. */
@@ -106,8 +114,11 @@ export type HostToWebviewMessage =
   /** `schemaDetail` is only used by the `schema` format; without it the webview uses its own setting. */
   | { type: 'exportRequest'; format: ExportFormat; scope: ExportScope; scale: number; schemaDetail?: SchemaDetail }
   | { type: 'selectionRequest' }
-  /** Asks for the schema and the interface of these classes; answered by `classContextResult`. */
-  | { type: 'classContextRequest'; nodeIds: string[] }
+  /**
+   * Asks for the schema and the interface of these classes; answered by `classContextResult`.
+   * Without `options`, the schema is written with the current options of the diagram.
+   */
+  | { type: 'classContextRequest'; nodeIds: string[]; options?: ClassContextOptions }
   | { type: 'measurePerformance' }
   /** Shows the class that a line of a file belongs to: the class under the cursor of the editor (spec §4.6). */
   | { type: 'revealSource'; file: number; line: number }
