@@ -165,15 +165,11 @@ export class CardView {
       } else {
         // The body lets a little of what is behind show through, like tinted glass.
         graphics.roundRect(0, 0, width, height, radius).fill({ color: theme.cardFill, alpha: 0.9 });
-        // The header band: rounded corners at the top, square corners at the bottom.
+        // Extend the rounded rectangle below its rounded bottom corners to make a square-ended band.
+        // Using roundRect keeps its top corners aligned with the card's outline.
         graphics
-          .moveTo(0, headerHeight)
-          .lineTo(0, radius)
-          .quadraticCurveTo(0, 0, radius, 0)
-          .lineTo(width - radius, 0)
-          .quadraticCurveTo(width, 0, width, radius)
-          .lineTo(width, headerHeight)
-          .closePath()
+          .roundRect(0, 0, width, headerHeight, radius)
+          .rect(0, radius, width, headerHeight - radius)
           .fill(headerGradient);
       }
       const separators = separatorYs.filter((y) => y > headerHeight);
